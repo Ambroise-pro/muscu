@@ -7,14 +7,18 @@ export const QRScanner = ({ onResult, onClose, hint = 'Pointez la caméra vers l
   const canvasRef = useRef(null);
   const streamRef = useRef(null);
   const rafRef = useRef(null);
+  const lastScanRef = useRef(null);
   const [started, setStarted] = useState(false);
   const [error, setError] = useState(null);
-  const [lastScan, setLastScan] = useState(null);
+  const [detected, setDetected] = useState(false);
 
   const scan = useCallback(() => {
     const video = videoRef.current;
     const canvas = canvasRef.current;
-    if (!video || !canvas || video.readyState !== video.HAVE_ENOUGH_DATA) {
+    if (!video || !canvas) return;
+
+    // Wait until video is actually playing with real dimensions
+    if (video.readyState < video.HAVE_ENOUGH_DATA || video.videoWidth === 0) {
       rafRef.current = requestAnimationFrame(scan);
       return;
     }
@@ -26,36 +30,66 @@ export const QRScanner = ({ onResult, onClose, hint = 'Pointez la caméra vers l
 
     const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
     const code = jsQR(imageData.data, imageData.width, imageData.height, {
-      inversionAttempts: 'dontInvert'
+      inversionAttempts: 'attemptBoth'
     });
 
-    if (code && code.data && code.data !== lastScan) {
-      setLastScan(code.data);
+    if (code && code.data && code.data !== lastScanRef.current) {
+      lastScanRef.current = code.data;
+      setDetected(true);
       onResult(code.data);
-    } else {
-      rafRef.current = requestAnimationFrame(scan);
+      return; // stop scanning after first result
     }
-  }, [lastScan, onResult]);
+
+    rafRef.current = requestAnimationFrame(scan);
+  }, [onResult]);
 
   useEffect(() => {
+    let cancelled = false;
+
     async function startCamera() {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }
-        });
+        const constraints = {
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          }
+        };
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        if (cancelled) { stream.getTracks().forEach(t => t.stop()); return; }
         streamRef.current = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          videoRef.current.setAttribute('playsinline', true);
-          await videoRef.current.play();
-        }
-        setStarted(true);
+
+        const video = videoRef.current;
+        if (!video) return;
+
+        video.srcObject = stream;
+        // Both are needed for iOS Safari
+        video.setAttribute('playsinline', '');
+        video.setAttribute('muted', '');
+
+        await new Promise((resolve, reject) => {
+          video.onloadedmetadata = resolve;
+          video.onerror = reject;
+          setTimeout(reject, 8000, new Error('timeout'));
+        });
+
+        await video.play();
+        if (!cancelled) setStarted(true);
       } catch (e) {
-        setError("Impossible d'accéder à la caméra. Vérifiez les permissions.");
+        if (!cancelled) {
+          setError(
+            e?.name === 'NotAllowedError'
+              ? "Permission caméra refusée. Autorisez l'accès dans les réglages du navigateur."
+              : "Impossible d'accéder à la caméra."
+          );
+        }
       }
     }
+
     startCamera();
+
     return () => {
+      cancelled = true;
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       if (streamRef.current) streamRef.current.getTracks().forEach(t => t.stop());
     };
@@ -78,37 +112,51 @@ export const QRScanner = ({ onResult, onClose, hint = 'Pointez la caméra vers l
         </button>
       </div>
 
-      <div className="relative flex-1 flex items-center justify-center overflow-hidden">
+      <div className="relative flex-1 flex items-center justify-center overflow-hidden bg-black">
         {error ? (
           <div className="text-center px-6">
             <CameraOff size={48} className="text-slate-500 mx-auto mb-3" />
-            <p className="text-white text-sm">{error}</p>
+            <p className="text-white text-sm mb-4">{error}</p>
             <button
               onClick={onClose}
-              className="mt-4 bg-slate-700 text-white px-6 py-2 rounded-full text-sm"
+              className="bg-slate-700 text-white px-6 py-2 rounded-full text-sm"
             >
               Retour
             </button>
           </div>
         ) : (
           <>
+            {/* Video element — autoPlay + playsInline needed on iOS */}
             <video
               ref={videoRef}
               className="w-full h-full object-cover"
+              autoPlay
               muted
               playsInline
             />
-            {/* Viewfinder overlay */}
+
+            {/* Viewfinder */}
             <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-              <div className="relative w-56 h-56">
-                <div className="absolute inset-0 border-2 border-white/30 rounded-lg" />
-                {/* Corners */}
-                <div className="absolute top-0 left-0 w-6 h-6 border-t-3 border-l-3 border-white rounded-tl-lg" style={{ borderWidth: 3 }} />
-                <div className="absolute top-0 right-0 w-6 h-6 border-t-3 border-r-3 border-white rounded-tr-lg" style={{ borderWidth: 3 }} />
-                <div className="absolute bottom-0 left-0 w-6 h-6 border-b-3 border-l-3 border-white rounded-bl-lg" style={{ borderWidth: 3 }} />
-                <div className="absolute bottom-0 right-0 w-6 h-6 border-b-3 border-r-3 border-white rounded-br-lg" style={{ borderWidth: 3 }} />
+              <div className="relative w-60 h-60">
+                <div className="absolute inset-0 border border-white/20 rounded-lg" />
+                <div className="absolute top-0 left-0 w-7 h-7 border-white rounded-tl-lg" style={{ borderTopWidth: 3, borderLeftWidth: 3 }} />
+                <div className="absolute top-0 right-0 w-7 h-7 border-white rounded-tr-lg" style={{ borderTopWidth: 3, borderRightWidth: 3 }} />
+                <div className="absolute bottom-0 left-0 w-7 h-7 border-white rounded-bl-lg" style={{ borderBottomWidth: 3, borderLeftWidth: 3 }} />
+                <div className="absolute bottom-0 right-0 w-7 h-7 border-white rounded-br-lg" style={{ borderBottomWidth: 3, borderRightWidth: 3 }} />
+                {/* Scan line animation */}
+                {started && !detected && (
+                  <div className="absolute left-0 right-0 h-0.5 bg-blue-400/70"
+                    style={{ animation: 'scanline 2s linear infinite', top: '50%' }}
+                  />
+                )}
               </div>
             </div>
+
+            {!started && !error && (
+              <div className="absolute inset-0 flex items-center justify-center">
+                <div className="text-white/50 text-sm">Démarrage caméra…</div>
+              </div>
+            )}
           </>
         )}
       </div>
@@ -117,10 +165,16 @@ export const QRScanner = ({ onResult, onClose, hint = 'Pointez la caméra vers l
 
       <div className="px-4 py-4 bg-black/80 text-center">
         <p className="text-slate-300 text-sm">{hint}</p>
-        {lastScan && (
-          <p className="text-emerald-400 text-xs mt-1">QR détecté ✓</p>
-        )}
+        {detected && <p className="text-emerald-400 text-xs mt-1 font-bold">QR détecté ✓</p>}
       </div>
+
+      <style>{`
+        @keyframes scanline {
+          0% { top: 10%; }
+          50% { top: 90%; }
+          100% { top: 10%; }
+        }
+      `}</style>
     </div>
   );
 };

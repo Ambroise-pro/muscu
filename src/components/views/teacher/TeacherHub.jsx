@@ -24,6 +24,7 @@ const RESSENTIS = ['', '😩', '😕', '😐', '😊', '🤩'];
 export const TeacherHub = ({ setView, onSelectStudent }) => {
   const [data, setData] = useState(loadTeacherData);
   const [scanning, setScanning] = useState(false);
+  const [scanError, setScanError] = useState(null);
   const [pendingSession, setPendingSession] = useState(null);
   const [matchResult, setMatchResult] = useState(null);
   const [newStudentName, setNewStudentName] = useState('');
@@ -36,14 +37,19 @@ export const TeacherHub = ({ setView, onSelectStudent }) => {
 
   const handleQRResult = (qrData) => {
     setScanning(false);
-    if (!isValidMuscuQR(qrData)) return;
+    setScanError(null);
+
+    if (!isValidMuscuQR(qrData)) {
+      setScanError("Ce QR code ne provient pas de MuscuTracker. Assurez-vous que l'élève affiche bien le QR de fin de séance.");
+      return;
+    }
     if (!qrData.startsWith('MUSCU:1:s:')) {
-      alert("Ce QR code est un fragment de récupération, pas une séance individuelle.");
+      setScanError("Ce QR code est un fragment de récupération, pas une séance individuelle. L'élève doit afficher le QR depuis le bilan de séance.");
       return;
     }
     const decoded = decodeSession(qrData);
     if (!decoded) {
-      alert("QR code illisible ou invalide.");
+      setScanError("Échec de lecture du QR. Essayez à nouveau en tenant les deux écrans face à face, bien éclairés et sans reflets.");
       return;
     }
 
@@ -222,6 +228,23 @@ export const TeacherHub = ({ setView, onSelectStudent }) => {
           Retour
         </button>
       </div>
+
+      {/* Scan error */}
+      {scanError && (
+        <div className="bg-red-900/30 border border-red-500/50 rounded-xl px-4 py-3 flex gap-3">
+          <span className="text-red-400 text-lg shrink-0">⚠</span>
+          <div className="flex-1">
+            <p className="text-red-200 text-sm">{scanError}</p>
+            <button
+              onClick={() => { setScanError(null); setScanning(true); }}
+              className="mt-2 text-red-300 text-xs underline"
+            >
+              Réessayer le scan
+            </button>
+          </div>
+          <button onClick={() => setScanError(null)} className="text-red-500 shrink-0">✕</button>
+        </div>
+      )}
 
       {/* Main actions */}
       <div className="grid grid-cols-2 gap-3">
