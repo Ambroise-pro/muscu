@@ -2,22 +2,30 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import jsQR from 'jsqr';
 import { Camera, CameraOff, X } from 'lucide-react';
 
-export const QRScanner = ({ onResult, onClose, hint = 'Pointez la caméra vers le QR code' }) => {
+// Cooldown (ms) before the same QR code can be scanned again
+const RESCAN_COOLDOWN = 3000;
+
+export const QRScanner = ({ onResult, onClose, hint = 'Pointez la caméra vers le QR code', overlay = null }) => {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const streamRef = useRef(null);
   const rafRef = useRef(null);
   const lastScanRef = useRef(null);
+  const cooldownRef = useRef(null);
   const [started, setStarted] = useState(false);
   const [error, setError] = useState(null);
-  const [detected, setDetected] = useState(false);
+  const [flash, setFlash] = useState(false); // brief green flash on detect
+
+  const resumeScan = useCallback(() => {
+    lastScanRef.current = null;
+    setFlash(false);
+  }, []);
 
   const scan = useCallback(() => {
     const video = videoRef.current;
     const canvas = canvasRef.current;
     if (!video || !canvas) return;
 
-    // Wait until video is actually playing with real dimensions
     if (video.readyState < video.HAVE_ENOUGH_DATA || video.videoWidth === 0) {
       rafRef.current = requestAnimationFrame(scan);
       return;
@@ -35,27 +43,24 @@ export const QRScanner = ({ onResult, onClose, hint = 'Pointez la caméra vers l
 
     if (code && code.data && code.data !== lastScanRef.current) {
       lastScanRef.current = code.data;
-      setDetected(true);
+      setFlash(true);
       onResult(code.data);
-      return; // stop scanning after first result
+      // Auto-clear after cooldown so the next student can scan
+      if (cooldownRef.current) clearTimeout(cooldownRef.current);
+      cooldownRef.current = setTimeout(resumeScan, RESCAN_COOLDOWN);
     }
 
     rafRef.current = requestAnimationFrame(scan);
-  }, [onResult]);
+  }, [onResult, resumeScan]);
 
   useEffect(() => {
     let cancelled = false;
 
     async function startCamera() {
       try {
-        const constraints = {
-          video: {
-            facingMode: { ideal: 'environment' },
-            width: { ideal: 1280 },
-            height: { ideal: 720 }
-          }
-        };
-        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }
+        });
         if (cancelled) { stream.getTracks().forEach(t => t.stop()); return; }
         streamRef.current = stream;
 
@@ -63,7 +68,6 @@ export const QRScanner = ({ onResult, onClose, hint = 'Pointez la caméra vers l
         if (!video) return;
 
         video.srcObject = stream;
-        // Both are needed for iOS Safari
         video.setAttribute('playsinline', '');
         video.setAttribute('muted', '');
 
@@ -91,6 +95,7 @@ export const QRScanner = ({ onResult, onClose, hint = 'Pointez la caméra vers l
     return () => {
       cancelled = true;
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      if (cooldownRef.current) clearTimeout(cooldownRef.current);
       if (streamRef.current) streamRef.current.getTracks().forEach(t => t.stop());
     };
   }, []);
@@ -117,23 +122,18 @@ export const QRScanner = ({ onResult, onClose, hint = 'Pointez la caméra vers l
           <div className="text-center px-6">
             <CameraOff size={48} className="text-slate-500 mx-auto mb-3" />
             <p className="text-white text-sm mb-4">{error}</p>
-            <button
-              onClick={onClose}
-              className="bg-slate-700 text-white px-6 py-2 rounded-full text-sm"
-            >
+            <button onClick={onClose} className="bg-slate-700 text-white px-6 py-2 rounded-full text-sm">
               Retour
             </button>
           </div>
         ) : (
           <>
-            {/* Video element — autoPlay + playsInline needed on iOS */}
-            <video
-              ref={videoRef}
-              className="w-full h-full object-cover"
-              autoPlay
-              muted
-              playsInline
-            />
+            <video ref={videoRef} className="w-full h-full object-cover" autoPlay muted playsInline />
+
+            {/* Brief green flash on detect */}
+            {flash && (
+              <div className="absolute inset-0 bg-emerald-500/20 pointer-events-none transition-opacity" />
+            )}
 
             {/* Viewfinder */}
             <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
@@ -143,8 +143,7 @@ export const QRScanner = ({ onResult, onClose, hint = 'Pointez la caméra vers l
                 <div className="absolute top-0 right-0 w-7 h-7 border-white rounded-tr-lg" style={{ borderTopWidth: 3, borderRightWidth: 3 }} />
                 <div className="absolute bottom-0 left-0 w-7 h-7 border-white rounded-bl-lg" style={{ borderBottomWidth: 3, borderLeftWidth: 3 }} />
                 <div className="absolute bottom-0 right-0 w-7 h-7 border-white rounded-br-lg" style={{ borderBottomWidth: 3, borderRightWidth: 3 }} />
-                {/* Scan line animation */}
-                {started && !detected && (
+                {started && !flash && (
                   <div className="absolute left-0 right-0 h-0.5 bg-blue-400/70"
                     style={{ animation: 'scanline 2s linear infinite', top: '50%' }}
                   />
@@ -157,6 +156,9 @@ export const QRScanner = ({ onResult, onClose, hint = 'Pointez la caméra vers l
                 <div className="text-white/50 text-sm">Démarrage caméra…</div>
               </div>
             )}
+
+            {/* Overlay slot: banners, assignment forms, etc. */}
+            {overlay}
           </>
         )}
       </div>
@@ -165,7 +167,6 @@ export const QRScanner = ({ onResult, onClose, hint = 'Pointez la caméra vers l
 
       <div className="px-4 py-4 bg-black/80 text-center">
         <p className="text-slate-300 text-sm">{hint}</p>
-        {detected && <p className="text-emerald-400 text-xs mt-1 font-bold">QR détecté ✓</p>}
       </div>
 
       <style>{`

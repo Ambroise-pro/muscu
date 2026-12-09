@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Plus, QrCode, Users, Image, ChevronRight, Trash2, UserPlus, Search, GraduationCap } from 'lucide-react';
+import { useState, useCallback } from 'react';
+import { Plus, QrCode, Users, Image, ChevronRight, Trash2, UserPlus, Search, GraduationCap, CheckCircle, AlertTriangle } from 'lucide-react';
 import { QRScanner } from './QRScanner';
 import { decodeSession, isValidMuscuQR } from '../../../utils/qrData';
 import { findBestMatch, getRankedMatches } from '../../../utils/fuzzyMatch';
@@ -21,13 +21,97 @@ function generateId() {
 
 const RESSENTIS = ['', '😩', '😕', '😐', '😊', '🤩'];
 
+// Banner shown as overlay inside the scanner (auto-dismissed)
+const ScanBanner = ({ banner }) => {
+  if (!banner) return null;
+  const isError = banner.type === 'error';
+  return (
+    <div className={`absolute left-4 right-4 bottom-4 rounded-2xl px-4 py-3 shadow-xl flex items-start gap-3 ${
+      isError ? 'bg-red-950/95 border border-red-500/60' : 'bg-emerald-950/95 border border-emerald-500/60'
+    }`}>
+      {isError
+        ? <AlertTriangle size={18} className="text-red-400 shrink-0 mt-0.5" />
+        : <CheckCircle size={18} className="text-emerald-400 shrink-0 mt-0.5" />}
+      <p className={`text-sm font-semibold ${isError ? 'text-red-200' : 'text-emerald-200'}`}>
+        {banner.text}
+      </p>
+    </div>
+  );
+};
+
+// Full-screen overlay for assigning an ambiguous scan to a student
+const AssignmentOverlay = ({ assignment, students, onAssign, onCreateNew, onDismiss }) => {
+  const [newName, setNewName] = useState(assignment.profileName);
+  const { profileName, ranked } = assignment;
+
+  return (
+    <div className="absolute inset-0 bg-black/85 flex flex-col justify-end">
+      <div className="bg-slate-900 rounded-t-2xl p-5 space-y-4 max-h-[80vh] overflow-y-auto">
+        <div>
+          <div className="text-white font-bold text-base">Séance reçue</div>
+          <div className="text-slate-400 text-sm mt-0.5">
+            Profil : <span className="text-white font-semibold">{profileName}</span>
+          </div>
+        </div>
+
+        {ranked.length > 0 && (
+          <div className="space-y-2">
+            <div className="text-slate-400 text-xs font-semibold uppercase tracking-wide">Correspondances</div>
+            {ranked.map(({ student, score }) => (
+              <button
+                key={student.id}
+                onClick={() => onAssign(student.id)}
+                className="w-full flex items-center justify-between bg-slate-800 border border-slate-700 hover:border-blue-500/60 active:bg-slate-700 rounded-xl px-4 py-3 text-left"
+              >
+                <div className="flex items-center gap-3">
+                  {student.photo
+                    ? <img src={student.photo} className="w-9 h-9 rounded-full object-cover shrink-0" alt="" />
+                    : <div className="w-9 h-9 rounded-full bg-slate-700 flex items-center justify-center text-slate-300 font-bold shrink-0">
+                        {student.name[0].toUpperCase()}
+                      </div>
+                  }
+                  <span className="text-white text-sm font-semibold">{student.name}</span>
+                </div>
+                <span className="text-blue-400 text-xs font-bold">{Math.round(score * 100)}%</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="space-y-2">
+          <div className="text-slate-400 text-xs font-semibold uppercase tracking-wide">Créer un nouvel élève</div>
+          <input
+            className="w-full bg-slate-800 border border-slate-700 focus:border-blue-500/60 rounded-xl px-3 py-2.5 text-white text-sm outline-none"
+            value={newName}
+            onChange={e => setNewName(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && newName.trim() && onCreateNew(newName.trim())}
+            placeholder="Nom complet"
+          />
+          <button
+            onClick={() => newName.trim() && onCreateNew(newName.trim())}
+            disabled={!newName.trim()}
+            className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold py-3 rounded-xl text-sm flex items-center justify-center gap-2"
+          >
+            <UserPlus size={16} /> Créer et attribuer
+          </button>
+        </div>
+
+        <button
+          onClick={onDismiss}
+          className="w-full text-slate-500 hover:text-slate-300 text-sm py-2"
+        >
+          Ignorer ce QR
+        </button>
+      </div>
+    </div>
+  );
+};
+
 export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
   const [data, setData] = useState(loadTeacherData);
   const [scanning, setScanning] = useState(false);
-  const [scanError, setScanError] = useState(null);
-  const [pendingSession, setPendingSession] = useState(null);
-  const [matchResult, setMatchResult] = useState(null);
-  const [newStudentName, setNewStudentName] = useState('');
+  const [scanBanner, setScanBanner] = useState(null);   // { type: 'error'|'success', text }
+  const [pendingAssignment, setPendingAssignment] = useState(null); // ambiguous scan waiting for assignment
   const [search, setSearch] = useState('');
 
   const persist = (next) => {
@@ -35,79 +119,100 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
     saveTeacherData(next);
   };
 
-  const handleQRResult = (qrData) => {
-    setScanning(false);
-    setScanError(null);
+  const showBanner = useCallback((type, text, duration = 3000) => {
+    setScanBanner({ type, text });
+    setTimeout(() => setScanBanner(null), duration);
+  }, []);
+
+  const doAssign = useCallback((studentId, decoded, profileName, currentData) => {
+    const d = currentData || loadTeacherData();
+    const next = {
+      ...d,
+      students: d.students.map(s => {
+        if (s.id !== studentId) return s;
+        const alreadyHas = s.sessions.some(sess => sess.seance?.id === decoded.seance?.id);
+        if (alreadyHas) return s;
+        const aliases = s.aliases || [];
+        if (profileName !== s.name && !aliases.includes(profileName)) aliases.push(profileName);
+        return {
+          ...s,
+          aliases,
+          sessions: [{
+            id: generateId(),
+            receivedAt: Date.now(),
+            profileName,
+            profileId: decoded.profile?.id,
+            seance: decoded.seance
+          }, ...(s.sessions || [])]
+        };
+      })
+    };
+    saveTeacherData(next);
+    setData(next);
+    return next;
+  }, []);
+
+  const handleQRResult = useCallback((qrData) => {
+    // Scanner stays open — handle result inline
 
     if (!isValidMuscuQR(qrData)) {
-      setScanError("Ce QR code ne provient pas de MuscuTracker. Assurez-vous que l'élève affiche bien le QR de fin de séance.");
+      showBanner('error', "QR non reconnu. L'élève doit afficher le QR de fin de séance.");
       return;
     }
     if (!qrData.startsWith('MUSCU:1:s:')) {
-      setScanError("Ce QR code est un fragment de récupération, pas une séance individuelle. L'élève doit afficher le QR depuis le bilan de séance.");
+      showBanner('error', "Fragment de récupération — pas une séance individuelle.");
       return;
     }
     const decoded = decodeSession(qrData);
     if (!decoded) {
-      setScanError("Échec de lecture du QR. Essayez à nouveau en tenant les deux écrans face à face, bien éclairés et sans reflets.");
+      showBanner('error', "Échec de décodage. Réessayez en rapprochant les écrans.");
       return;
     }
 
     const profileName = decoded.profile?.name || 'Inconnu';
-    const best = findBestMatch(profileName, data.students);
-    const ranked = getRankedMatches(profileName, data.students);
+    const currentData = loadTeacherData();
+    const best = findBestMatch(profileName, currentData.students);
+    const ranked = getRankedMatches(profileName, currentData.students);
 
-    setPendingSession({ decoded, profileName });
-    setMatchResult({ best, ranked });
-    setNewStudentName(profileName);
+    if (best && best.score >= 0.85) {
+      // Auto-assign directly
+      doAssign(best.student.id, decoded, profileName, currentData);
+      showBanner('success', `✓ ${best.student.name} — séance enregistrée`, 2500);
+    } else {
+      // Need teacher input — show overlay (pauses next scan via RESCAN_COOLDOWN)
+      setPendingAssignment({ decoded, profileName, ranked });
+    }
+  }, [showBanner, doAssign]);
+
+  const handleAssign = (studentId) => {
+    if (!pendingAssignment) return;
+    doAssign(studentId, pendingAssignment.decoded, pendingAssignment.profileName);
+    const student = data.students.find(s => s.id === studentId);
+    setPendingAssignment(null);
+    showBanner('success', `✓ ${student?.name || 'Élève'} — séance enregistrée`, 2500);
   };
 
-  const assignToStudent = (studentId) => {
-    if (!pendingSession) return;
-    const next = { ...data, students: data.students.map(s => {
-      if (s.id !== studentId) return s;
-      const alreadyHas = s.sessions.some(
-        sess => sess.seance?.id === pendingSession.decoded.seance?.id
-      );
-      if (alreadyHas) return s;
-      const newSession = {
-        id: generateId(),
-        receivedAt: Date.now(),
-        profileName: pendingSession.profileName,
-        profileId: pendingSession.decoded.profile?.id,
-        seance: pendingSession.decoded.seance
-      };
-      // Add alias if name differs
-      const aliases = s.aliases || [];
-      if (pendingSession.profileName !== s.name && !aliases.includes(pendingSession.profileName)) {
-        aliases.push(pendingSession.profileName);
-      }
-      return { ...s, aliases, sessions: [newSession, ...(s.sessions || [])] };
-    })};
-    persist(next);
-    setPendingSession(null);
-    setMatchResult(null);
-  };
-
-  const createAndAssign = () => {
-    if (!newStudentName.trim() || !pendingSession) return;
+  const handleCreateNew = (name) => {
+    if (!pendingAssignment) return;
     const newStudent = {
       id: generateId(),
-      name: newStudentName.trim(),
+      name,
       photo: null,
       aliases: [],
       sessions: [{
         id: generateId(),
         receivedAt: Date.now(),
-        profileName: pendingSession.profileName,
-        profileId: pendingSession.decoded.profile?.id,
-        seance: pendingSession.decoded.seance
+        profileName: pendingAssignment.profileName,
+        profileId: pendingAssignment.decoded.profile?.id,
+        seance: pendingAssignment.decoded.seance
       }]
     };
-    persist({ ...data, students: [newStudent, ...data.students] });
-    setPendingSession(null);
-    setMatchResult(null);
-    setNewStudentName('');
+    const d = loadTeacherData();
+    const next = { ...d, students: [newStudent, ...d.students] };
+    saveTeacherData(next);
+    setData(next);
+    setPendingAssignment(null);
+    showBanner('success', `✓ ${name} créé — séance enregistrée`, 2500);
   };
 
   const addStudent = () => {
@@ -127,87 +232,28 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
   );
 
   if (scanning) {
+    const overlay = (
+      <>
+        <ScanBanner banner={scanBanner} />
+        {pendingAssignment && (
+          <AssignmentOverlay
+            assignment={pendingAssignment}
+            students={data.students}
+            onAssign={handleAssign}
+            onCreateNew={handleCreateNew}
+            onDismiss={() => setPendingAssignment(null)}
+          />
+        )}
+      </>
+    );
+
     return (
       <QRScanner
         onResult={handleQRResult}
-        onClose={() => setScanning(false)}
+        onClose={() => { setScanning(false); setScanBanner(null); setPendingAssignment(null); }}
         hint="Pointez vers le QR de fin de séance de l'élève"
+        overlay={overlay}
       />
-    );
-  }
-
-  if (pendingSession && matchResult) {
-    const { best, ranked } = matchResult;
-    return (
-      <div className="space-y-5 animate-fade-in">
-        <div>
-          <button onClick={() => { setPendingSession(null); setMatchResult(null); }} className="text-slate-400 text-xs mb-2">← Retour</button>
-          <h2 className="text-xl font-bold text-white">Séance reçue</h2>
-          <p className="text-slate-400 text-sm mt-1">Profil élève : <span className="text-white font-semibold">{pendingSession.profileName}</span></p>
-          <p className="text-slate-500 text-xs mt-0.5">
-            {new Date(pendingSession.decoded.seance?.workout?.completedAt || pendingSession.decoded.seance?.createdAt).toLocaleDateString('fr-FR', { weekday: 'long', day: '2-digit', month: 'long' })}
-          </p>
-        </div>
-
-        {best && best.score >= 0.85 ? (
-          <div className="bg-emerald-900/30 border border-emerald-500/50 rounded-xl p-4 space-y-3">
-            <div className="text-emerald-300 text-sm font-bold">Élève identifié</div>
-            <div className="flex items-center gap-3">
-              {best.student.photo ? (
-                <img src={best.student.photo} className="w-12 h-12 rounded-full object-cover" alt="" />
-              ) : (
-                <div className="w-12 h-12 rounded-full bg-slate-700 flex items-center justify-center text-slate-400 text-lg font-bold">
-                  {best.student.name[0].toUpperCase()}
-                </div>
-              )}
-              <div>
-                <div className="text-white font-bold">{best.student.name}</div>
-                <div className="text-emerald-400 text-xs">Correspondance : {Math.round(best.score * 100)}%</div>
-              </div>
-            </div>
-            <button
-              onClick={() => assignToStudent(best.student.id)}
-              className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-xl"
-            >
-              Attribuer à {best.student.name}
-            </button>
-          </div>
-        ) : (
-          ranked.length > 0 && (
-            <div className="bg-amber-900/20 border border-amber-600/40 rounded-xl p-4 space-y-3">
-              <div className="text-amber-300 text-sm font-bold">Correspondances possibles</div>
-              {ranked.map(({ student, score }) => (
-                <button
-                  key={student.id}
-                  onClick={() => assignToStudent(student.id)}
-                  className="w-full flex items-center justify-between bg-slate-900 border border-slate-700 hover:border-amber-500/60 rounded-lg px-4 py-3 text-left"
-                >
-                  <span className="text-white text-sm">{student.name}</span>
-                  <span className="text-amber-400 text-xs">{Math.round(score * 100)}%</span>
-                </button>
-              ))}
-            </div>
-          )
-        )}
-
-        <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 space-y-3">
-          <div className="text-slate-300 text-sm font-semibold">Créer un nouvel élève</div>
-          <input
-            className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-sm outline-none focus:border-blue-500/60"
-            value={newStudentName}
-            onChange={e => setNewStudentName(e.target.value)}
-            placeholder="Nom complet de l'élève"
-          />
-          <button
-            onClick={createAndAssign}
-            disabled={!newStudentName.trim()}
-            className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold py-3 rounded-xl text-sm"
-          >
-            <UserPlus size={16} className="inline mr-2" />
-            Créer et attribuer
-          </button>
-        </div>
-      </div>
     );
   }
 
@@ -229,23 +275,6 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
         </button>
       </div>
 
-      {/* Scan error */}
-      {scanError && (
-        <div className="bg-red-900/30 border border-red-500/50 rounded-xl px-4 py-3 flex gap-3">
-          <span className="text-red-400 text-lg shrink-0">⚠</span>
-          <div className="flex-1">
-            <p className="text-red-200 text-sm">{scanError}</p>
-            <button
-              onClick={() => { setScanError(null); setScanning(true); }}
-              className="mt-2 text-red-300 text-xs underline"
-            >
-              Réessayer le scan
-            </button>
-          </div>
-          <button onClick={() => setScanError(null)} className="text-red-500 shrink-0">✕</button>
-        </div>
-      )}
-
       {/* Main actions */}
       <div className="grid grid-cols-2 gap-3">
         <button
@@ -253,7 +282,7 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
           className="flex flex-col items-center justify-center gap-2 bg-blue-600/20 border-2 border-blue-500/60 hover:bg-blue-600/30 rounded-xl py-5 transition-all"
         >
           <QrCode size={28} className="text-blue-400" />
-          <span className="text-blue-200 font-bold text-sm">Scanner séance</span>
+          <span className="text-blue-200 font-bold text-sm">Scanner séances</span>
           <span className="text-blue-400/70 text-xs text-center">QR de fin de séance</span>
         </button>
         <button
