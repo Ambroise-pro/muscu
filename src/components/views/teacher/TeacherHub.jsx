@@ -1,5 +1,5 @@
-import { useState, useCallback } from 'react';
-import { Plus, QrCode, Users, Image, ChevronRight, Trash2, UserPlus, Search, GraduationCap, CheckCircle, AlertTriangle } from 'lucide-react';
+import { useState, useCallback, useRef } from 'react';
+import { Plus, QrCode, Users, Image, ChevronRight, Trash2, Search, GraduationCap, ChevronDown, ChevronLeft, CheckCircle } from 'lucide-react';
 import { QRScanner } from './QRScanner';
 import { decodeSession, isValidMuscuQR } from '../../../utils/qrData';
 import { findBestMatch, getRankedMatches } from '../../../utils/fuzzyMatch';
@@ -21,241 +21,321 @@ function generateId() {
 
 const RESSENTIS = ['', '😩', '😕', '😐', '😊', '🤩'];
 
-// Banner shown as overlay inside the scanner (auto-dismissed)
-const ScanBanner = ({ banner }) => {
-  if (!banner) return null;
-  const isError = banner.type === 'error';
+// ── StudentPicker ────────────────────────────────────────────────────────────
+// Scrollable list of all students, best matches at top.
+function StudentPicker({ ranked, students, selectedId, onSelect }) {
+  const [search, setSearch] = useState('');
+  const q = search.toLowerCase();
+  const filtered = students.filter(s => !q || s.name.toLowerCase().includes(q) ||
+    (s.aliases || []).some(a => a.toLowerCase().includes(q)));
+
+  const topIds = new Set(ranked.filter(r => r.score > 0.4).map(r => r.student.id));
+  const top = filtered.filter(s => topIds.has(s.id))
+    .sort((a, b) => {
+      const sa = ranked.find(r => r.student.id === a.id)?.score ?? 0;
+      const sb = ranked.find(r => r.student.id === b.id)?.score ?? 0;
+      return sb - sa;
+    });
+  const rest = filtered.filter(s => !topIds.has(s.id))
+    .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+
+  const renderStudent = (student) => {
+    const score = ranked.find(r => r.student.id === student.id)?.score;
+    const isSelected = selectedId === student.id;
+    return (
+      <button
+        key={student.id}
+        onClick={() => onSelect(student.id)}
+        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left transition-all ${
+          isSelected
+            ? 'bg-emerald-900/50 border border-emerald-500/50'
+            : 'bg-slate-900/40 border border-slate-700/40 active:bg-slate-800'
+        }`}
+      >
+        {student.photo
+          ? <img src={student.photo} className="w-8 h-8 rounded-full object-cover shrink-0" alt="" />
+          : <div className="w-8 h-8 rounded-full bg-slate-700 flex items-center justify-center text-xs font-bold text-slate-300 shrink-0">
+              {student.name[0]?.toUpperCase()}
+            </div>
+        }
+        <span className="text-white text-sm flex-1 truncate">{student.name}</span>
+        {score > 0.4 && (
+          <span className="text-blue-400 text-xs font-bold shrink-0">{Math.round(score * 100)}%</span>
+        )}
+        {isSelected && <CheckCircle size={15} className="text-emerald-400 shrink-0" />}
+      </button>
+    );
+  };
+
   return (
-    <div className={`absolute left-4 right-4 bottom-4 rounded-2xl px-4 py-3 shadow-xl flex items-start gap-3 ${
-      isError ? 'bg-red-950/95 border border-red-500/60' : 'bg-emerald-950/95 border border-emerald-500/60'
-    }`}>
-      {isError
-        ? <AlertTriangle size={18} className="text-red-400 shrink-0 mt-0.5" />
-        : <CheckCircle size={18} className="text-emerald-400 shrink-0 mt-0.5" />}
-      <p className={`text-sm font-semibold ${isError ? 'text-red-200' : 'text-emerald-200'}`}>
-        {banner.text}
-      </p>
+    <div className="space-y-2">
+      <div className="relative">
+        <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+        <input
+          className="w-full bg-slate-900/60 border border-slate-700 rounded-xl pl-8 pr-3 py-2 text-white text-sm outline-none focus:border-blue-500/60"
+          placeholder="Rechercher…"
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          autoFocus
+        />
+      </div>
+      <div className="max-h-52 overflow-y-auto space-y-1 pr-0.5">
+        {top.length > 0 && (
+          <>
+            <div className="text-slate-500 text-[10px] font-semibold uppercase px-1 pb-0.5">
+              Meilleures correspondances
+            </div>
+            {top.map(renderStudent)}
+            {rest.length > 0 && <div className="border-t border-slate-700/60 my-1" />}
+          </>
+        )}
+        {rest.map(renderStudent)}
+        {filtered.length === 0 && (
+          <p className="text-slate-500 text-sm text-center py-3">Aucun résultat</p>
+        )}
+      </div>
     </div>
   );
-};
+}
 
-// Full-screen overlay for assigning an ambiguous scan to a student
-const AssignmentOverlay = ({ assignment, students, onAssign, onCreateNew, onDismiss }) => {
-  const [newName, setNewName] = useState(assignment.profileName);
-  const { profileName, ranked } = assignment;
+// ── AssignmentView ────────────────────────────────────────────────────────────
+// Post-scan: attribute each scanned session to a student.
+function AssignmentView({ queue, students, onDone, onRescan }) {
+  // selections[i] = studentId | null
+  const [selections, setSelections] = useState(() =>
+    queue.map(q => (q.best?.score >= 0.85 ? q.best.student.id : null))
+  );
+  const [openIdx, setOpenIdx] = useState(() => {
+    // Auto-open first item that has no auto-match
+    const idx = queue.findIndex((q, i) => !queue[i].best || queue[i].best.score < 0.85);
+    return idx >= 0 ? idx : null;
+  });
+
+  const confirmed = selections.filter(Boolean).length;
+
+  const select = (idx, studentId) => {
+    setSelections(prev => prev.map((s, i) => i === idx ? studentId : s));
+    // Auto-advance to next unassigned
+    const nextIdx = queue.findIndex((_, i) => i > idx && !selections[i] && selections[i] !== false);
+    setOpenIdx(nextIdx >= 0 ? nextIdx : null);
+  };
+
+  const doImport = () => {
+    let d = loadTeacherData();
+    queue.forEach((q, i) => {
+      const studentId = selections[i];
+      if (!studentId) return;
+      d = {
+        ...d,
+        students: d.students.map(s => {
+          if (s.id !== studentId) return s;
+          if ((s.sessions || []).some(sess => sess.seance?.id === q.decoded.seance?.id)) return s;
+          const aliases = [...(s.aliases || [])];
+          if (q.profileName !== s.name && !aliases.includes(q.profileName)) aliases.push(q.profileName);
+          return {
+            ...s, aliases,
+            sessions: [{
+              id: generateId(),
+              receivedAt: Date.now(),
+              profileName: q.profileName,
+              profileId: q.decoded.profile?.id,
+              seance: q.decoded.seance
+            }, ...(s.sessions || [])]
+          };
+        })
+      };
+    });
+    saveTeacherData(d);
+    onDone(confirmed);
+  };
 
   return (
-    <div className="absolute inset-0 bg-black/85 flex flex-col justify-end">
-      <div className="bg-slate-900 rounded-t-2xl p-5 space-y-4 max-h-[80vh] overflow-y-auto">
+    <div className="space-y-4 animate-fade-in pb-8">
+      <div className="flex items-center gap-2">
+        <button onClick={() => onDone(0)} className="text-slate-400 hover:text-white">
+          <ChevronLeft size={22} />
+        </button>
         <div>
-          <div className="text-white font-bold text-base">Séance reçue</div>
-          <div className="text-slate-400 text-sm mt-0.5">
-            Profil : <span className="text-white font-semibold">{profileName}</span>
-          </div>
+          <h2 className="text-xl font-bold text-white">Attribuer les séances</h2>
+          <p className="text-slate-400 text-sm">{queue.length} séance{queue.length !== 1 ? 's' : ''} scannée{queue.length !== 1 ? 's' : ''}</p>
         </div>
+      </div>
 
-        {ranked.length > 0 && (
-          <div className="space-y-2">
-            <div className="text-slate-400 text-xs font-semibold uppercase tracking-wide">Correspondances</div>
-            {ranked.map(({ student, score }) => (
+      {queue.map((q, i) => {
+        const selectedStudent = selections[i] ? students.find(s => s.id === selections[i]) : null;
+        const isOpen = openIdx === i;
+        const autoMatch = q.best?.score >= 0.85;
+
+        return (
+          <div key={i} className="bg-slate-800/60 border border-slate-700/60 rounded-2xl overflow-hidden">
+            {/* Header row */}
+            <div className="px-4 py-3 flex items-center gap-3">
+              <div className="flex-1 min-w-0">
+                <div className="text-slate-400 text-xs">Profil élève</div>
+                <div className="text-white font-semibold truncate">{q.profileName}</div>
+              </div>
               <button
-                key={student.id}
-                onClick={() => onAssign(student.id)}
-                className="w-full flex items-center justify-between bg-slate-800 border border-slate-700 hover:border-blue-500/60 active:bg-slate-700 rounded-xl px-4 py-3 text-left"
+                onClick={() => setOpenIdx(isOpen ? null : i)}
+                className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 shrink-0 border transition-all ${
+                  selectedStudent
+                    ? 'bg-emerald-900/40 border-emerald-500/40'
+                    : 'bg-slate-700/50 border-slate-600'
+                }`}
               >
-                <div className="flex items-center gap-3">
-                  {student.photo
-                    ? <img src={student.photo} className="w-9 h-9 rounded-full object-cover shrink-0" alt="" />
-                    : <div className="w-9 h-9 rounded-full bg-slate-700 flex items-center justify-center text-slate-300 font-bold shrink-0">
-                        {student.name[0].toUpperCase()}
-                      </div>
-                  }
-                  <span className="text-white text-sm font-semibold">{student.name}</span>
-                </div>
-                <span className="text-blue-400 text-xs font-bold">{Math.round(score * 100)}%</span>
+                {selectedStudent ? (
+                  <>
+                    {selectedStudent.photo
+                      ? <img src={selectedStudent.photo} className="w-5 h-5 rounded-full object-cover" alt="" />
+                      : <div className="w-5 h-5 rounded-full bg-slate-600 flex items-center justify-center text-[10px] font-bold text-slate-300">
+                          {selectedStudent.name[0]}
+                        </div>
+                    }
+                    <span className="text-emerald-300 text-sm font-semibold max-w-[120px] truncate">{selectedStudent.name}</span>
+                    {autoMatch && !isOpen && <span className="text-emerald-500 text-[10px]">auto</span>}
+                  </>
+                ) : (
+                  <span className="text-slate-300 text-sm">Choisir…</span>
+                )}
+                <ChevronDown size={13} className={`text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
               </button>
-            ))}
+            </div>
+
+            {/* Picker (expanded) */}
+            {isOpen && (
+              <div className="border-t border-slate-700/60 px-4 py-3 space-y-3">
+                <StudentPicker
+                  ranked={q.ranked}
+                  students={students}
+                  selectedId={selections[i]}
+                  onSelect={(studentId) => select(i, studentId)}
+                />
+                {selections[i] && (
+                  <button
+                    onClick={() => { setSelections(prev => prev.map((s, idx) => idx === i ? null : s)); setOpenIdx(null); }}
+                    className="w-full text-slate-500 hover:text-slate-300 text-xs py-1"
+                  >
+                    Ignorer cette séance
+                  </button>
+                )}
+              </div>
+            )}
           </div>
-        )}
+        );
+      })}
 
-        <div className="space-y-2">
-          <div className="text-slate-400 text-xs font-semibold uppercase tracking-wide">Créer un nouvel élève</div>
-          <input
-            className="w-full bg-slate-800 border border-slate-700 focus:border-blue-500/60 rounded-xl px-3 py-2.5 text-white text-sm outline-none"
-            value={newName}
-            onChange={e => setNewName(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && newName.trim() && onCreateNew(newName.trim())}
-            placeholder="Nom complet"
-          />
-          <button
-            onClick={() => newName.trim() && onCreateNew(newName.trim())}
-            disabled={!newName.trim()}
-            className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold py-3 rounded-xl text-sm flex items-center justify-center gap-2"
-          >
-            <UserPlus size={16} /> Créer et attribuer
-          </button>
-        </div>
-
+      <div className="flex gap-3">
         <button
-          onClick={onDismiss}
-          className="w-full text-slate-500 hover:text-slate-300 text-sm py-2"
+          onClick={onRescan}
+          className="flex-1 border border-slate-600 hover:border-slate-500 text-slate-300 font-semibold py-3 rounded-xl text-sm"
         >
-          Ignorer ce QR
+          Scanner d'autres
+        </button>
+        <button
+          onClick={doImport}
+          disabled={confirmed === 0}
+          className="flex-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold py-3 px-5 rounded-xl"
+        >
+          Importer {confirmed} séance{confirmed !== 1 ? 's' : ''}
         </button>
       </div>
     </div>
   );
-};
+}
 
+// ── TeacherHub ────────────────────────────────────────────────────────────────
 export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
   const [data, setData] = useState(loadTeacherData);
-  const [scanning, setScanning] = useState(false);
-  const [scanBanner, setScanBanner] = useState(null);   // { type: 'error'|'success', text }
-  const [pendingAssignment, setPendingAssignment] = useState(null); // ambiguous scan waiting for assignment
+  const [mode, setMode] = useState('hub'); // 'hub' | 'scan' | 'assign'
+  const [queue, setQueue] = useState([]);  // scanned sessions waiting for assignment
   const [search, setSearch] = useState('');
 
-  const persist = (next) => {
-    setData(next);
-    saveTeacherData(next);
-  };
-
-  const showBanner = useCallback((type, text, duration = 3000) => {
-    setScanBanner({ type, text });
-    setTimeout(() => setScanBanner(null), duration);
-  }, []);
-
-  const doAssign = useCallback((studentId, decoded, profileName, currentData) => {
-    const d = currentData || loadTeacherData();
-    const next = {
-      ...d,
-      students: d.students.map(s => {
-        if (s.id !== studentId) return s;
-        const alreadyHas = s.sessions.some(sess => sess.seance?.id === decoded.seance?.id);
-        if (alreadyHas) return s;
-        const aliases = s.aliases || [];
-        if (profileName !== s.name && !aliases.includes(profileName)) aliases.push(profileName);
-        return {
-          ...s,
-          aliases,
-          sessions: [{
-            id: generateId(),
-            receivedAt: Date.now(),
-            profileName,
-            profileId: decoded.profile?.id,
-            seance: decoded.seance
-          }, ...(s.sessions || [])]
-        };
-      })
-    };
-    saveTeacherData(next);
-    setData(next);
-    return next;
-  }, []);
-
   const handleQRResult = useCallback((qrData) => {
-    // Scanner stays open — handle result inline
-
-    if (!isValidMuscuQR(qrData)) {
-      showBanner('error', "QR non reconnu. L'élève doit afficher le QR de fin de séance.");
-      return;
-    }
-    if (!qrData.startsWith('MUSCU:1:s:')) {
-      showBanner('error', "Fragment de récupération — pas une séance individuelle.");
-      return;
-    }
+    if (!isValidMuscuQR(qrData) || !qrData.startsWith('MUSCU:1:s:')) return;
     const decoded = decodeSession(qrData);
-    if (!decoded) {
-      showBanner('error', "Échec de décodage. Réessayez en rapprochant les écrans.");
-      return;
-    }
-
+    if (!decoded) return;
     const profileName = decoded.profile?.name || 'Inconnu';
-    const currentData = loadTeacherData();
-    const best = findBestMatch(profileName, currentData.students);
-    const ranked = getRankedMatches(profileName, currentData.students);
+    setQueue(prev => {
+      if (prev.some(q => q.decoded?.seance?.id === decoded.seance?.id)) return prev;
+      const students = loadTeacherData().students;
+      const best = findBestMatch(profileName, students);
+      const ranked = getRankedMatches(profileName, students);
+      return [...prev, { decoded, profileName, best, ranked }];
+    });
+  }, []);
 
-    if (best && best.score >= 0.85) {
-      // Auto-assign directly
-      doAssign(best.student.id, decoded, profileName, currentData);
-      showBanner('success', `✓ ${best.student.name} — séance enregistrée`, 2500);
-    } else {
-      // Need teacher input — show overlay (pauses next scan via RESCAN_COOLDOWN)
-      setPendingAssignment({ decoded, profileName, ranked });
-    }
-  }, [showBanner, doAssign]);
-
-  const handleAssign = (studentId) => {
-    if (!pendingAssignment) return;
-    doAssign(studentId, pendingAssignment.decoded, pendingAssignment.profileName);
-    const student = data.students.find(s => s.id === studentId);
-    setPendingAssignment(null);
-    showBanner('success', `✓ ${student?.name || 'Élève'} — séance enregistrée`, 2500);
+  const closeScan = () => {
+    if (queue.length > 0) setMode('assign');
+    else setMode('hub');
   };
 
-  const handleCreateNew = (name) => {
-    if (!pendingAssignment) return;
-    const newStudent = {
-      id: generateId(),
-      name,
-      photo: null,
-      aliases: [],
-      sessions: [{
-        id: generateId(),
-        receivedAt: Date.now(),
-        profileName: pendingAssignment.profileName,
-        profileId: pendingAssignment.decoded.profile?.id,
-        seance: pendingAssignment.decoded.seance
-      }]
-    };
-    const d = loadTeacherData();
-    const next = { ...d, students: [newStudent, ...d.students] };
-    saveTeacherData(next);
-    setData(next);
-    setPendingAssignment(null);
-    showBanner('success', `✓ ${name} créé — séance enregistrée`, 2500);
+  const handleAssignDone = (count) => {
+    setData(loadTeacherData());
+    setQueue([]);
+    setMode('hub');
   };
 
   const addStudent = () => {
     const name = prompt("Nom de l'élève :");
     if (!name?.trim()) return;
     const newStudent = { id: generateId(), name: name.trim(), photo: null, aliases: [], sessions: [] };
-    persist({ ...data, students: [newStudent, ...data.students] });
+    const next = { ...data, students: [newStudent, ...data.students] };
+    setData(next);
+    saveTeacherData(next);
   };
 
   const deleteStudent = (id) => {
     if (!confirm("Supprimer cet élève et toutes ses séances collectées ?")) return;
-    persist({ ...data, students: data.students.filter(s => s.id !== id) });
+    const next = { ...data, students: data.students.filter(s => s.id !== id) };
+    setData(next);
+    saveTeacherData(next);
   };
 
-  const filtered = data.students.filter(s =>
-    s.name.toLowerCase().includes(search.toLowerCase())
-  );
-
-  if (scanning) {
+  // ── Scan mode ──────────────────────────────────────────────────────────────
+  if (mode === 'scan') {
     const overlay = (
-      <>
-        <ScanBanner banner={scanBanner} />
-        {pendingAssignment && (
-          <AssignmentOverlay
-            assignment={pendingAssignment}
-            students={data.students}
-            onAssign={handleAssign}
-            onCreateNew={handleCreateNew}
-            onDismiss={() => setPendingAssignment(null)}
-          />
-        )}
-      </>
+      <div className="absolute top-4 left-4 right-4 flex items-center justify-between pointer-events-none">
+        <div className="bg-black/70 backdrop-blur-sm rounded-2xl px-4 py-2 pointer-events-none">
+          {queue.length === 0
+            ? <span className="text-slate-300 text-sm">En attente de QR…</span>
+            : <span className="text-emerald-300 font-bold text-sm">
+                {queue.length} séance{queue.length !== 1 ? 's' : ''} scannée{queue.length !== 1 ? 's' : ''}
+              </span>
+          }
+        </div>
+        <button
+          onClick={closeScan}
+          className="bg-blue-600 hover:bg-blue-500 text-white font-bold px-5 py-2 rounded-2xl text-sm pointer-events-auto"
+        >
+          Terminer
+        </button>
+      </div>
     );
-
     return (
       <QRScanner
         onResult={handleQRResult}
-        onClose={() => { setScanning(false); setScanBanner(null); setPendingAssignment(null); }}
-        hint="Pointez vers le QR de fin de séance de l'élève"
+        onClose={closeScan}
+        hint="QR de fin de séance élève"
         overlay={overlay}
       />
     );
   }
+
+  // ── Assign mode ────────────────────────────────────────────────────────────
+  if (mode === 'assign') {
+    return (
+      <AssignmentView
+        queue={queue}
+        students={data.students}
+        onDone={handleAssignDone}
+        onRescan={() => setMode('scan')}
+      />
+    );
+  }
+
+  // ── Hub mode ───────────────────────────────────────────────────────────────
+  const filtered = data.students.filter(s =>
+    s.name.toLowerCase().includes(search.toLowerCase())
+  );
 
   return (
     <div className="space-y-5 animate-fade-in pb-8">
@@ -275,10 +355,9 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
         </button>
       </div>
 
-      {/* Main actions */}
       <div className="grid grid-cols-2 gap-3">
         <button
-          onClick={() => setScanning(true)}
+          onClick={() => setMode('scan')}
           className="flex flex-col items-center justify-center gap-2 bg-blue-600/20 border-2 border-blue-500/60 hover:bg-blue-600/30 rounded-xl py-5 transition-all"
         >
           <QrCode size={28} className="text-blue-400" />
@@ -295,7 +374,6 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
         </button>
       </div>
 
-      {/* Search */}
       {data.students.length > 4 && (
         <div className="relative">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
@@ -308,7 +386,6 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
         </div>
       )}
 
-      {/* Student list */}
       {filtered.length === 0 && (
         <div className="text-center py-10">
           <Users size={40} className="text-slate-700 mx-auto mb-3" />
@@ -328,13 +405,12 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
               onClick={() => { onSelectStudent(student.id); setView('teacher_student'); }}
               className="w-full flex items-center gap-3 bg-slate-800/80 border border-slate-700/70 hover:border-slate-600 rounded-xl px-4 py-3 text-left transition-all"
             >
-              {student.photo ? (
-                <img src={student.photo} className="w-11 h-11 rounded-full object-cover shrink-0" alt="" />
-              ) : (
-                <div className="w-11 h-11 rounded-full bg-slate-700 flex items-center justify-center text-slate-300 font-bold text-base shrink-0">
-                  {student.name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()}
-                </div>
-              )}
+              {student.photo
+                ? <img src={student.photo} className="w-11 h-11 rounded-full object-cover shrink-0" alt="" />
+                : <div className="w-11 h-11 rounded-full bg-slate-700 flex items-center justify-center text-slate-300 font-bold text-base shrink-0">
+                    {student.name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()}
+                  </div>
+              }
               <div className="flex-1 min-w-0">
                 <div className="text-white font-semibold text-sm truncate">{student.name}</div>
                 <div className="text-slate-400 text-xs mt-0.5">
@@ -354,7 +430,6 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
                 <button
                   onClick={e => { e.stopPropagation(); deleteStudent(student.id); }}
                   className="text-slate-500 hover:text-red-400 p-1"
-                  title="Supprimer"
                 >
                   <Trash2 size={15} />
                 </button>
