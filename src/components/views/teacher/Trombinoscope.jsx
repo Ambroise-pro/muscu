@@ -16,13 +16,32 @@ function generateId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2);
 }
 
-function cropPhotoFromCanvas(canvas, x, y, cellW, cellH) {
-  const photoH = Math.round(cellH * 0.72);
+function cropCanvas(canvas, x, y, w, h) {
   const out = document.createElement('canvas');
-  out.width = cellW;
-  out.height = photoH;
-  out.getContext('2d').drawImage(canvas, x, y, cellW, photoH, 0, 0, cellW, photoH);
+  out.width = w; out.height = h;
+  out.getContext('2d').drawImage(canvas, x, y, w, h, 0, 0, w, h);
   return out.toDataURL('image/jpeg', 0.7);
+}
+
+// Group items into clusters based on a coordinate, using adaptive threshold
+function clusterByCoord(items, getVal, threshold) {
+  if (!items.length) return [];
+  const sorted = [...items].sort((a, b) => getVal(a) - getVal(b));
+  const clusters = [[sorted[0]]];
+  for (let i = 1; i < sorted.length; i++) {
+    const last = clusters[clusters.length - 1];
+    const center = last.reduce((s, x) => s + getVal(x), 0) / last.length;
+    if (Math.abs(getVal(sorted[i]) - center) <= threshold) {
+      last.push(sorted[i]);
+    } else {
+      clusters.push([sorted[i]]);
+    }
+  }
+  return clusters;
+}
+
+function clusterCenter(cluster, getVal) {
+  return cluster.reduce((s, x) => s + getVal(x), 0) / cluster.length;
 }
 
 async function parsePDF(file, cols, rows, onProgress) {
@@ -34,46 +53,106 @@ async function parsePDF(file, cols, rows, onProgress) {
   const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
   const page = await pdf.getPage(1);
   const viewport = page.getViewport({ scale: 2.0 });
+  const W = viewport.width;
+  const H = viewport.height;
 
   const canvas = document.createElement('canvas');
-  canvas.width = viewport.width;
-  canvas.height = viewport.height;
+  canvas.width = W; canvas.height = H;
   await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
   onProgress(40);
 
   const textContent = await page.getTextContent();
-  onProgress(70);
+  onProgress(65);
 
-  const cellW = viewport.width / cols;
-  const cellH = viewport.height / rows;
+  // Map every text item to canvas coordinates
+  const items = textContent.items
+    .filter(item => item.str && item.str.trim().length > 1)
+    .map(item => {
+      const [cx, cy] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
+      return { str: item.str.trim(), cx, cy };
+    });
 
+  // ── Step 1: cluster items by Y to find horizontal text bands ──────────────
+  const yThresh = H / rows / 2.5;
+  const yBands = clusterByCoord(items, i => i.cy, yThresh)
+    .sort((a, b) => clusterCenter(a, i => i.cy) - clusterCenter(b, i => i.cy));
+
+  // ── Step 2: keep only bands that span >40% of page width (name rows) ───────
+  //    Single header items or borders won't pass this test
+  const nameRowBands = yBands.filter(band => {
+    const xs = band.map(i => i.cx);
+    return (Math.max(...xs) - Math.min(...xs)) > W * 0.4 && band.length >= 2;
+  }).slice(0, rows); // at most `rows` name bands
+
+  // ── Step 3: derive cell Y boundaries from name band positions ─────────────
+  //    The name text sits at the BOTTOM of each cell.
+  //    We use the top of each name band as the bottom of the photo area.
+  //    The photo area starts where the previous band ended (or the top margin).
+
+  // For each band, minimum cy in the band ≈ top edge of the text block
+  const bandTopY = nameRowBands.map(band => Math.min(...band.map(i => i.cy)));
+  // mean cy of band ≈ baseline of the text
+  const bandMidY = nameRowBands.map(band => clusterCenter(band, i => i.cy));
+
+  // Estimate cell height from spacing between name bands
+  let cellH;
+  if (nameRowBands.length >= 2) {
+    const spacings = [];
+    for (let i = 1; i < bandMidY.length; i++) spacings.push(bandMidY[i] - bandMidY[i - 1]);
+    cellH = spacings.reduce((s, v) => s + v, 0) / spacings.length;
+  } else {
+    cellH = H / rows; // fallback
+  }
+
+  // Top of first row = top of first name band minus (cellH minus name text height)
+  // Name occupies ~18% of cell, so photo occupies ~82%
+  const nameAreaH = cellH * 0.18;
+  const photoH = cellH - nameAreaH;
+
+  // ── Step 4: derive cell X boundaries ──────────────────────────────────────
+  //    Use all name band items to find column x-centers
+  const allNameItems = nameRowBands.flat();
+  const xThresh = W / cols / 2;
+  const xClusters = clusterByCoord(allNameItems, i => i.cx, xThresh)
+    .sort((a, b) => clusterCenter(a, i => i.cx) - clusterCenter(b, i => i.cx))
+    .slice(0, cols);
+
+  // Build column left edges from x-cluster centers
+  const colCenters = xClusters.map(cl => clusterCenter(cl, i => i.cx));
+  // Estimate column width
+  let colW;
+  if (colCenters.length >= 2) {
+    const diffs = [];
+    for (let i = 1; i < colCenters.length; i++) diffs.push(colCenters[i] - colCenters[i - 1]);
+    colW = diffs.reduce((s, v) => s + v, 0) / diffs.length;
+  } else {
+    colW = W / cols;
+  }
+  const colLefts = colCenters.map(cx => Math.max(0, cx - colW * 0.5));
+
+  // ── Step 5: build cells ───────────────────────────────────────────────────
   const cells = [];
-  for (let r = 0; r < rows; r++) {
+
+  for (let r = 0; r < nameRowBands.length; r++) {
+    const band = nameRowBands[r];
+    const photoTop = bandTopY[r] - photoH;
+
+    // For each column, find the name text closest to that column's center
     for (let c = 0; c < cols; c++) {
-      const cellX = c * cellW;
-      const cellY = r * cellH;
+      const cx = colCenters[c] ?? (c + 0.5) * colW;
+      const left = colLefts[c] ?? c * colW;
+      const width = colW;
 
-      // Convert each text item from PDF space to canvas space and filter to this cell
-      const inCell = textContent.items
-        .filter(item => {
-          const [cx, cy] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
-          return cx >= cellX && cx < cellX + cellW && cy >= cellY && cy < cellY + cellH;
-        })
-        .sort((a, b) => {
-          // Sort bottom-to-top within cell (names are at bottom, highest canvas y)
-          const [, ay] = viewport.convertToViewportPoint(a.transform[4], a.transform[5]);
-          const [, by] = viewport.convertToViewportPoint(b.transform[4], b.transform[5]);
-          return by - ay;
-        })
-        .map(item => item.str.trim())
-        .filter(s => s.length > 1);
+      // Find text items in this column+row band
+      const colItems = band
+        .filter(i => Math.abs(i.cx - cx) < colW * 0.6)
+        .sort((a, b) => a.cy - b.cy);
 
-      // Pronote format: "NOM Prénom" — take bottom-most text items
-      const name = inCell.slice(0, 3).join(' ').trim();
+      const name = colItems.map(i => i.str).join(' ').trim();
 
       cells.push({
         name,
-        photo: cropPhotoFromCanvas(canvas, cellX, cellY, cellW, cellH),
+        photo: cropCanvas(canvas, left, Math.max(0, photoTop), width, photoH),
         skip: !name
       });
     }
