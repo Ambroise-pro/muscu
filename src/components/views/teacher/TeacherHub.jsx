@@ -1,8 +1,9 @@
 import { useState, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus, QrCode, Users, Image, ChevronRight, Trash2, Search, GraduationCap, ChevronDown, ChevronLeft, CheckCircle, AlertTriangle, Check, UserCheck, Pencil } from 'lucide-react';
+import { Plus, QrCode, Users, Image, ChevronRight, Trash2, Search, GraduationCap, ChevronDown, ChevronLeft, CheckCircle, AlertTriangle, Check, UserCheck, Pencil, Download, Upload } from 'lucide-react';
 import { QRScanner } from './QRScanner';
 import { StudentEditForm } from './StudentEditForm';
+import { dataHash, getLastExport, markSaved, downloadBackup, readBackupFile, mergeBackup } from '../../../utils/teacherBackup';
 import { buildDemoClass } from '../../../utils/demoClass';
 import { decodeSession, isValidMuscuQR } from '../../../utils/qrData';
 import { findBestMatch, getRankedMatches } from '../../../utils/fuzzyMatch';
@@ -462,6 +463,38 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
   const activeClassObj = classes.find(c => c.id === activeClass);
 
   const [editingStudent, setEditingStudent] = useState(null);
+  const [pendingBackup, setPendingBackup] = useState(null);
+  const [importError, setImportError] = useState(null);
+  const [lastExport, setLastExport] = useState(getLastExport);
+  const importRef = useRef(null);
+  const dirty = data.students.length > 0 && dataHash(data) !== lastExport.hash;
+
+  const exportAll = () => {
+    downloadBackup(data);
+    setLastExport(getLastExport());
+  };
+  const onBackupFile = async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+      setImportError(null);
+      setPendingBackup(await readBackupFile(f));
+    } catch {
+      setImportError("Ce fichier n'est pas une sauvegarde MuscuTracker valide.");
+    }
+  };
+  const applyBackup = (mode) => {
+    if (mode === 'replace') {
+      const next = { ...data, classes: pendingBackup.classes, students: pendingBackup.students, activeClassId: 'all' };
+      persist(next);
+      markSaved(next);
+      setLastExport(getLastExport());
+    } else {
+      persist({ ...mergeBackup(data, pendingBackup), activeClassId: 'all' });
+    }
+    setPendingBackup(null);
+  };
   const persist = (next) => { setData(next); saveTeacherData(next); };
   const selectClass = (id) => persist({ ...data, activeClassId: id });
   const createClass = () => {
@@ -682,6 +715,20 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
         )}
       </div>
 
+      {dirty && (
+        <div className="flex items-center gap-3 rounded-xl2 px-4 py-3 bg-amber-900/20 border border-amber-500/30">
+          <Download size={18} className="text-amber-400 shrink-0" />
+          <div className="flex-1 text-xs text-amber-100/90">
+            {lastExport.hash
+              ? 'Des modifications n\'ont pas été sauvegardées.'
+              : 'Vos classes n\'ont jamais été sauvegardées.'}
+          </div>
+          <button onClick={exportAll} className="shrink-0 bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold text-xs px-3 py-1.5 rounded-full">
+            Exporter
+          </button>
+        </div>
+      )}
+
       {/* Classes */}
       <div className="space-y-2">
         <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
@@ -856,6 +903,50 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
           );
         })}
       </div>
+
+      <div className="flex gap-2">
+        <button
+          onClick={exportAll}
+          disabled={data.students.length === 0}
+          className="flex-1 flex items-center justify-center gap-2 bg-slate-800/60 border border-slate-700/60 hover:border-slate-500 disabled:opacity-40 rounded-xl2 py-3 text-slate-200 text-sm font-semibold"
+        >
+          <Download size={15} /> Exporter mes classes
+        </button>
+        <button
+          onClick={() => importRef.current?.click()}
+          className="flex-1 flex items-center justify-center gap-2 bg-slate-800/60 border border-slate-700/60 hover:border-slate-500 rounded-xl2 py-3 text-slate-200 text-sm font-semibold"
+        >
+          <Upload size={15} /> Importer
+        </button>
+        <input ref={importRef} type="file" accept=".json,application/json" className="hidden" onChange={onBackupFile} />
+      </div>
+      {lastExport.date && (
+        <p className="text-center text-slate-600 text-[11px]">
+          Dernière sauvegarde : {new Date(Number(lastExport.date)).toLocaleString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+        </p>
+      )}
+      {importError && <p className="text-red-400 text-xs text-center">{importError}</p>}
+
+      {pendingBackup && createPortal(
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" onClick={() => setPendingBackup(null)}>
+          <div className="w-full max-w-md bg-slate-800 border border-slate-700 rounded-xl2 p-5 space-y-3" onClick={e => e.stopPropagation()}>
+            <h3 className="text-white font-bold">Importer une sauvegarde</h3>
+            <p className="text-slate-300 text-sm">
+              {pendingBackup.classes.length} classe{pendingBackup.classes.length !== 1 ? 's' : ''} et {pendingBackup.students.length} élève{pendingBackup.students.length !== 1 ? 's' : ''} dans ce fichier.
+            </p>
+            <button onClick={() => applyBackup('merge')} className="w-full bg-purple-600 hover:bg-purple-500 text-white font-bold py-3 rounded-lg text-sm">
+              Fusionner avec mes données actuelles
+            </button>
+            <button onClick={() => applyBackup('replace')} className="w-full bg-red-600/80 hover:bg-red-500 text-white font-bold py-3 rounded-lg text-sm">
+              Tout remplacer par la sauvegarde
+            </button>
+            <button onClick={() => setPendingBackup(null)} className="w-full text-slate-400 hover:text-slate-200 text-sm py-2">
+              Annuler
+            </button>
+          </div>
+        </div>,
+        document.body
+      )}
 
       {editingStudent && createPortal(
         <div
