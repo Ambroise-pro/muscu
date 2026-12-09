@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ChevronLeft, QrCode, BarChart2, Calendar, Zap, TrendingUp, ChevronDown, ChevronUp } from 'lucide-react';
+import { useState, useRef } from 'react';
+import { ChevronLeft, Pencil, Camera, Check, X, QrCode, BarChart2, Calendar, Zap, TrendingUp, ChevronDown, ChevronUp } from 'lucide-react';
 import { computeStudentStats, formatDate, getGoalLabel } from '../../../utils/teacherStats';
 
 function loadTeacherData() {
@@ -7,6 +7,32 @@ function loadTeacherData() {
     const stored = localStorage.getItem('muscu_teacher_data');
     return stored ? JSON.parse(stored) : { students: [] };
   } catch { return { students: [] }; }
+}
+
+function saveTeacherData(data) {
+  localStorage.setItem('muscu_teacher_data', JSON.stringify(data));
+}
+
+function resizePhoto(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = () => {
+      const img = new window.Image();
+      img.onerror = reject;
+      img.onload = () => {
+        const size = Math.min(img.naturalWidth, img.naturalHeight);
+        const out = document.createElement('canvas');
+        out.width = 160; out.height = 160;
+        out.getContext('2d').drawImage(
+          img, (img.naturalWidth - size) / 2, (img.naturalHeight - size) / 2, size, size, 0, 0, 160, 160
+        );
+        resolve(out.toDataURL('image/jpeg', 0.8));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 const RESSENTIS = ['', '😩', '😕', '😐', '😊', '🤩'];
@@ -124,6 +150,36 @@ export const TeacherStudentDetail = ({ studentId, setView, onSelectStudentForRec
   const data = loadTeacherData();
   const student = data.students.find(s => s.id === studentId);
   const [tab, setTab] = useState('sessions');
+  const [, setTick] = useState(0);
+  const [editing, setEditing] = useState(false);
+  const [nameVal, setNameVal] = useState('');
+  const [photoVal, setPhotoVal] = useState(null);
+  const photoRef = useRef(null);
+
+  const startEditing = () => {
+    setNameVal(student.name);
+    setPhotoVal(student.photo || null);
+    setEditing(true);
+  };
+
+  const saveEdit = () => {
+    const name = nameVal.trim();
+    if (!name) return;
+    const fresh = loadTeacherData();
+    saveTeacherData({
+      ...fresh,
+      students: fresh.students.map(s => s.id === studentId ? { ...s, name, photo: photoVal } : s),
+    });
+    setEditing(false);
+    setTick(t => t + 1);
+  };
+
+  const pickPhoto = async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    try { setPhotoVal(await resizePhoto(f)); } catch { /* ignore unreadable image */ }
+  };
 
   if (!student) {
     return (
@@ -159,12 +215,56 @@ export const TeacherStudentDetail = ({ studentId, setView, onSelectStudentForRec
           </div>
         </div>
         <button
+          onClick={startEditing}
+          aria-label="Modifier l'élève"
+          className="shrink-0 p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700/50"
+        >
+          <Pencil size={16} />
+        </button>
+        <button
           onClick={() => { onSelectStudentForRecovery(student.id); setView('teacher_recovery'); }}
           className="shrink-0 flex items-center gap-1.5 bg-blue-600/20 border border-blue-500/40 hover:bg-blue-600/30 rounded-full px-3 py-1.5 text-blue-300 text-xs font-bold"
         >
           <QrCode size={14} /> Récupération
         </button>
       </div>
+
+      {editing && (
+        <div className="bg-slate-800/70 border border-purple-500/30 rounded-xl2 p-4 space-y-3">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => photoRef.current?.click()}
+              className="relative w-16 h-16 rounded-2xl overflow-hidden shrink-0 bg-slate-700 flex items-center justify-center"
+            >
+              {photoVal
+                ? <img src={photoVal} className="w-full h-full object-cover" alt="" />
+                : <Camera size={22} className="text-slate-400" />}
+              <span className="absolute bottom-0 inset-x-0 bg-black/50 text-[9px] text-white py-0.5">Changer</span>
+            </button>
+            <input ref={photoRef} type="file" accept="image/*" className="hidden" onChange={pickPhoto} />
+            <input
+              value={nameVal}
+              onChange={e => setNameVal(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && saveEdit()}
+              placeholder="Nom de l'élève"
+              className="flex-1 min-w-0 bg-slate-900 border border-slate-600 focus:border-purple-500/50 rounded-lg text-white px-3 py-2 outline-none"
+            />
+          </div>
+          {photoVal && (
+            <button onClick={() => setPhotoVal(null)} className="text-xs text-red-400/80 hover:text-red-400">
+              Retirer la photo
+            </button>
+          )}
+          <div className="flex gap-2">
+            <button onClick={() => setEditing(false)} className="flex-1 flex items-center justify-center gap-1.5 bg-slate-700 text-slate-200 font-bold py-2.5 rounded-lg text-sm">
+              <X size={14} /> Annuler
+            </button>
+            <button onClick={saveEdit} disabled={!nameVal.trim()} className="flex-1 flex items-center justify-center gap-1.5 bg-emerald-600 disabled:opacity-50 text-white font-bold py-2.5 rounded-lg text-sm">
+              <Check size={14} /> Enregistrer
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex gap-1 bg-slate-800/60 p-1 rounded-xl">

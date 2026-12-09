@@ -184,9 +184,9 @@ function cropCellCanvas(img, x, y, w, h) {
 }
 
 async function parseImage(imgEl, cols, rows, onProgress) {
-  const { createWorker } = await import('tesseract.js');
   const cellW = Math.floor(imgEl.naturalWidth / cols);
   const cellH = Math.floor(imgEl.naturalHeight / rows);
+  const photoH = Math.round(cellH * 0.72);
   const nameCanvases = [];
   const photos = [];
 
@@ -194,30 +194,41 @@ async function parseImage(imgEl, cols, rows, onProgress) {
     for (let c = 0; c < cols; c++) {
       const x = c * cellW;
       const y = r * cellH;
-      const nameY = y + Math.round(cellH * 0.72);
-      nameCanvases.push(cropCellCanvas(imgEl, x, nameY, cellW, cellH - Math.round(cellH * 0.72)));
-      photos.push(cropCanvas(imgEl, x, y, cellW, cellH));
+      nameCanvases.push(cropCellCanvas(imgEl, x, y + photoH, cellW, cellH - photoH));
+      photos.push(cropCanvas(imgEl, x, y, cellW, photoH));
     }
   }
 
+  const names = nameCanvases.map(() => '');
+  let ocrFailed = false;
   let worker;
   try {
-    worker = await createWorker('fra');
+    const { createWorker } = await import('tesseract.js');
+    worker = await createWorker();
+    await worker.loadLanguage('fra');
+    await worker.initialize('fra');
     await worker.setParameters({
       tessedit_char_whitelist:
         'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÀÂÄÇÈÉÊËÎÏÔÙÛÜàâäçèéêëîïôùûüÿœæŒÆ- '
     });
-    const cells = [];
     for (let i = 0; i < nameCanvases.length; i++) {
       onProgress(Math.round((i / nameCanvases.length) * 100));
       const { data: { text } } = await worker.recognize(nameCanvases[i]);
-      const name = text.trim().replace(/\n+/g, ' ').replace(/\s+/g, ' ').trim();
-      cells.push({ name, photo: photos[i], skip: !name });
+      names[i] = text.trim().replace(/\n+/g, ' ').replace(/\s+/g, ' ').trim();
     }
-    return cells;
+  } catch (err) {
+    console.error('ocr error', err);
+    ocrFailed = true;
   } finally {
-    if (worker) await worker.terminate().catch(() => {});
+    if (worker) await Promise.resolve(worker.terminate()).catch(() => {});
   }
+
+  const cells = photos.map((photo, i) => ({
+    name: names[i],
+    photo,
+    skip: ocrFailed ? false : !names[i],
+  }));
+  return { cells, ocrFailed };
 }
 
 export const Trombinoscope = ({ setView }) => {
@@ -235,6 +246,7 @@ export const Trombinoscope = ({ setView }) => {
   const [editingIdx, setEditingIdx] = useState(null);
   const [editVal, setEditVal] = useState('');
   const [error, setError] = useState(null);
+  const [notice, setNotice] = useState(null);
 
   const handleFileChange = (e) => {
     const f = e.target.files?.[0];
@@ -269,15 +281,16 @@ export const Trombinoscope = ({ setView }) => {
     setCells([]);
     setAnalyzed(false);
     setError(null);
+    setNotice(null);
 
     try {
-      let result;
       if (isPDF) {
-        result = await parsePDF(file, cols, rows, setAnalyzeProgress);
+        setCells(await parsePDF(file, cols, rows, setAnalyzeProgress));
       } else {
-        result = await parseImage(imgEl, cols, rows, setAnalyzeProgress);
+        const { cells: imgCells, ocrFailed } = await parseImage(imgEl, cols, rows, setAnalyzeProgress);
+        setCells(imgCells);
+        if (ocrFailed) setNotice('La lecture automatique des noms a échoué : saisissez les noms avec le crayon sous chaque photo.');
       }
-      setCells(result);
       setAnalyzed(true);
     } catch (err) {
       console.error('parse error', err);
@@ -409,6 +422,7 @@ export const Trombinoscope = ({ setView }) => {
             {validCount} élève{validCount !== 1 ? 's' : ''} prêt{validCount !== 1 ? 's' : ''} à importer.
             {' '}Vérifiez et corrigez si nécessaire.
           </div>
+          {notice && <p className="text-amber-300 text-xs bg-amber-900/20 rounded-xl px-4 py-3">{notice}</p>}
 
           <div className="grid grid-cols-3 gap-2">
             {cells.map((cell, i) => (
