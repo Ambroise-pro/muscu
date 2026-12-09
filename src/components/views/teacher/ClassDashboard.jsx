@@ -33,6 +33,7 @@ export const ClassDashboard = ({ title, students, rollcalls, onBack, onSelectStu
       absences: att.absent,
       rate: att.rate,
       recurrent: att.recurrent,
+      noQr: att.noQrDates.length,
       inactive: daysSince === null || daysSince > INACTIVE_DAYS,
     };
   });
@@ -98,6 +99,7 @@ export const ClassDashboard = ({ title, students, rollcalls, onBack, onSelectStu
               <div className="text-white text-sm font-semibold truncate">{r.name}</div>
               <div className="flex gap-1 mt-0.5">
                 {r.inactive && <span className="text-[9px] font-bold text-amber-300 bg-amber-900/30 rounded px-1">inactif</span>}
+                {r.noQr > 0 && <span className="text-[9px] font-bold text-amber-300 bg-amber-900/30 rounded px-1">sans QR ×{r.noQr}</span>}
                 {r.recurrent && <span className="text-[9px] font-bold text-red-300 bg-red-900/30 rounded px-1">absent récurrent</span>}
               </div>
             </div>

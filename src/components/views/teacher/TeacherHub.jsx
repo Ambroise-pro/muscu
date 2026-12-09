@@ -186,7 +186,9 @@ function RollcallReview({ students, initialPresent, onSave, onCancel }) {
     next.has(id) ? next.delete(id) : next.add(id);
     return next;
   });
+  const scannedIds = new Set(initialPresent);
   const absentCount = students.length - students.filter(s => present.has(s.id)).length;
+  const noQrCount = students.filter(s => present.has(s.id) && !scannedIds.has(s.id)).length;
   const today = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 
   return (
@@ -200,26 +202,31 @@ function RollcallReview({ students, initialPresent, onSave, onCancel }) {
       </div>
       <p className="text-slate-300 text-sm px-1">
         <span className="text-emerald-400 font-bold">{students.length - absentCount} présent{students.length - absentCount !== 1 ? 's' : ''}</span>
+        {noQrCount > 0 && <span className="text-amber-300"> (dont {noQrCount} sans QR)</span>}
         {' · '}
         <span className={absentCount ? 'text-red-400 font-bold' : 'text-slate-500'}>{absentCount} absent{absentCount !== 1 ? 's' : ''}</span>
-        <span className="text-slate-500"> — touchez un élève pour corriger.</span>
+        <span className="text-slate-500"> — touchez un élève présent sans QR pour le marquer présent.</span>
       </p>
       <div className="space-y-1.5">
         {students.map(s => {
           const on = present.has(s.id);
+          const noQr = on && !scannedIds.has(s.id);
           return (
             <button
               key={s.id}
               onClick={() => toggle(s.id)}
               className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl border transition-all ${
-                on ? 'bg-emerald-900/20 border-emerald-500/30' : 'bg-red-950/30 border-red-500/30'
+                noQr ? 'bg-amber-900/20 border-amber-500/30'
+                  : on ? 'bg-emerald-900/20 border-emerald-500/30' : 'bg-red-950/30 border-red-500/30'
               }`}
             >
               {s.photo
                 ? <img src={s.photo} className="w-8 h-8 rounded-full object-cover shrink-0" alt="" />
                 : <div className="w-8 h-8 rounded-full bg-slate-700 flex items-center justify-center text-xs font-bold text-slate-300 shrink-0">{s.name[0]?.toUpperCase()}</div>}
               <span className="text-white text-sm flex-1 text-left truncate">{s.name}</span>
-              <span className={`text-xs font-bold ${on ? 'text-emerald-400' : 'text-red-400'}`}>{on ? 'Présent' : 'Absent'}</span>
+              <span className={`text-xs font-bold ${noQr ? 'text-amber-300' : on ? 'text-emerald-400' : 'text-red-400'}`}>
+                {noQr ? 'Présent · sans QR' : on ? 'Présent · QR' : 'Absent'}
+              </span>
             </button>
           );
         })}
@@ -617,11 +624,12 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
     const fresh = loadTeacherData();
     const present = rollcallStudentIds.filter(id => presentSet.has(id));
     const absent = rollcallStudentIds.filter(id => !presentSet.has(id));
+    const noQr = present.filter(id => !reviewPresent.includes(id));
     const next = {
       ...fresh,
       rollcalls: [
         ...(fresh.rollcalls || []),
-        { id: generateId(), date: Date.now(), classId: classes.some(c => c.id === activeClass) ? activeClass : null, present, absent },
+        { id: generateId(), date: Date.now(), classId: classes.some(c => c.id === activeClass) ? activeClass : null, present, absent, noQr },
       ],
     };
     saveTeacherData(next);
@@ -881,52 +889,38 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
         )}
       </div>
 
-      {/* Action grid */}
-      <div className="grid grid-cols-2 gap-3">
-        <button
-          onClick={() => setMode('scan')}
-          className="flex flex-col items-center justify-center gap-2.5 rounded-xl2 py-5 transition-all active:scale-[0.98]"
-          style={{ background: 'linear-gradient(145deg, rgba(29,78,216,0.25) 0%, rgba(37,99,235,0.1) 100%)', border: '1px solid rgba(59,130,246,0.25)' }}
-        >
-          <div className="w-11 h-11 rounded-xl bg-blue-500/20 flex items-center justify-center">
-            <QrCode size={22} className="text-blue-400" />
-          </div>
-          <div className="text-center">
-            <div className="text-blue-100 font-bold text-sm">Scanner séances</div>
-            <div className="text-blue-400/60 text-xs mt-0.5">QR fin de séance</div>
-          </div>
-        </button>
-        <button
-          onClick={() => setView('teacher_trombi')}
-          className="flex flex-col items-center justify-center gap-2.5 rounded-xl2 py-5 transition-all active:scale-[0.98]"
-          style={{ background: 'linear-gradient(145deg, rgba(109,40,217,0.25) 0%, rgba(124,58,237,0.1) 100%)', border: '1px solid rgba(139,92,246,0.25)' }}
-        >
-          <div className="w-11 h-11 rounded-xl bg-purple-500/20 flex items-center justify-center">
-            <Image size={22} className="text-purple-400" />
-          </div>
-          <div className="text-center">
-            <div className="text-purple-100 font-bold text-sm">Trombinoscope</div>
-            <div className="text-purple-400/60 text-xs mt-0.5">Importer Pronote</div>
-          </div>
-        </button>
-      </div>
-
+      {/* Actions */}
       {visibleStudents.length > 0 && (
         <button
           onClick={() => setMode('rollcall_setup')}
-          className="w-full flex items-center gap-3 rounded-xl2 px-4 py-3.5 text-left transition-all active:scale-[0.99]"
-          style={{ background: 'linear-gradient(135deg, rgba(5,150,105,0.2) 0%, rgba(16,185,129,0.08) 100%)', border: '1px solid rgba(52,211,153,0.2)' }}
+          className="w-full flex items-center gap-3 rounded-xl2 px-4 py-4 text-left transition-all active:scale-[0.99]"
+          style={{ background: 'linear-gradient(135deg, rgba(5,150,105,0.28) 0%, rgba(16,185,129,0.1) 100%)', border: '1px solid rgba(52,211,153,0.3)' }}
         >
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/20 flex items-center justify-center shrink-0">
-            <UserCheck size={19} className="text-emerald-400" />
+          <div className="w-12 h-12 rounded-xl bg-emerald-500/20 flex items-center justify-center shrink-0">
+            <UserCheck size={22} className="text-emerald-400" />
           </div>
           <div className="flex-1">
-            <div className="text-emerald-100 font-bold text-sm">Faire l'appel</div>
-            <div className="text-emerald-400/60 text-xs">Séance du jour · voir les absents</div>
+            <div className="text-emerald-100 font-bold">Faire l'appel &amp; scanner les séances</div>
+            <div className="text-emerald-400/70 text-xs">Scan des QR de fin de séance · présents / absents</div>
           </div>
           <ChevronRight size={16} className="text-emerald-700 shrink-0" />
         </button>
       )}
+
+      <button
+        onClick={() => setView('teacher_trombi')}
+        className="w-full flex items-center gap-3 rounded-xl2 px-4 py-3.5 text-left transition-all active:scale-[0.99]"
+        style={{ background: 'linear-gradient(145deg, rgba(109,40,217,0.25) 0%, rgba(124,58,237,0.1) 100%)', border: '1px solid rgba(139,92,246,0.25)' }}
+      >
+        <div className="w-10 h-10 rounded-xl bg-purple-500/20 flex items-center justify-center shrink-0">
+          <Image size={19} className="text-purple-400" />
+        </div>
+        <div className="flex-1">
+          <div className="text-purple-100 font-bold text-sm">Trombinoscope</div>
+          <div className="text-purple-400/60 text-xs">Importer un PDF ou une image Pronote</div>
+        </div>
+        <ChevronRight size={16} className="text-purple-700 shrink-0" />
+      </button>
 
       {visibleStudents.length > 0 && (
         <button
@@ -967,7 +961,7 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
           <p className="text-slate-400 font-semibold text-sm">
             {activeClassObj ? `Aucun élève en ${activeClassObj.name}` : "Aucun élève pour l'instant"}
           </p>
-          <p className="text-slate-600 text-xs mt-1">Scannez une séance ou importez un trombinoscope.</p>
+          <p className="text-slate-600 text-xs mt-1">Importez un trombinoscope ou ajoutez un élève.</p>
         </div>
       )}
 

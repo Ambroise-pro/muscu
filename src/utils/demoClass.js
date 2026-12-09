@@ -99,6 +99,7 @@ export function buildDemoClass() {
       classId,
       present: students.filter((_, si) => !absentIdx.includes(si)).map(s => s.id),
       absent: students.filter((_, si) => absentIdx.includes(si)).map(s => s.id),
+      noQr: pi === 3 ? [students[0].id] : [],
     };
   });
 

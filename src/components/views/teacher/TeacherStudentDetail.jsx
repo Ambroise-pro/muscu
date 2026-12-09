@@ -246,6 +246,11 @@ export const TeacherStudentDetail = ({ studentId, setView, onSelectStudentForRec
                   <span className="text-slate-500 text-xs font-semibold ml-1.5">{attendance.rate}%</span>
                 </div>
               </div>
+              {attendance.noQrDates.length > 0 && (
+                <div className="text-amber-300/90 text-xs mt-1.5">
+                  Présent sans QR : {attendance.noQrDates.map(d => formatDate(d)).join(', ')}
+                </div>
+              )}
               {attendance.absent > 0 && (
                 <div className="text-slate-400 text-xs mt-1.5">
                   <span className={attendance.recurrent ? 'text-red-300 font-bold' : ''}>

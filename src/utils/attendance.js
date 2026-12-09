@@ -9,6 +9,7 @@ export function computeAttendance(studentId, rollcalls = []) {
     present: mine.length - absences.length,
     absent: absences.length,
     absentDates: absences.map(r => r.date),
+    noQrDates: mine.filter(r => r.noQr?.includes(studentId)).map(r => r.date),
     rate: mine.length ? Math.round(((mine.length - absences.length) / mine.length) * 100) : null,
     recurrent: recent >= 2,
   };
