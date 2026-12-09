@@ -68,14 +68,10 @@ async function parsePDF(file, _cols, _rows, onProgress) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
   const buffer = await file.arrayBuffer();
-  const pdf = await pdfjsLib.getDocument({
-    data: buffer,
-    enableXfa: true,
-    enableScripting: false,
-  }).promise;
+  const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
   const page = await pdf.getPage(1);
   const viewport = page.getViewport({ scale: 2.0 });
-  const W = viewport.width, H = viewport.height;
+  const W = Math.round(viewport.width), H = Math.round(viewport.height);
 
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
@@ -83,11 +79,16 @@ async function parsePDF(file, _cols, _rows, onProgress) {
   try {
     await page.render({ canvasContext: ctx, viewport }).promise;
   } catch (_renderErr) {
-    // PDF may contain scripting that throws — canvas may still have pixels
+    // PDF scripting errors don't prevent pixel data from being valid
   }
   onProgress(30);
 
-  const textContent = await page.getTextContent();
+  let textContent;
+  try {
+    textContent = await page.getTextContent();
+  } catch (_) {
+    textContent = { items: [] };
+  }
   onProgress(50);
 
   const isNameLike = s => s.length >= 2 && /^[A-Za-zÀ-ÿ’’\-\s]+$/.test(s.trim());
