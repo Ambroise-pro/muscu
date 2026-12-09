@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CheckCircle, ChevronRight, SkipForward } from 'lucide-react';
+import { CheckCircle, ChevronRight, SkipForward, QrCode } from 'lucide-react';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 
@@ -19,7 +19,7 @@ const FATIGUES = [
   { value: 5, label: 'Épuisé(e)' },
 ];
 
-export const SessionBilan = ({ onSave, onSkip }) => {
+export const SessionBilan = ({ onSave, onSkip, onShowQR }) => {
   const [ressenti, setRessenti] = useState(null);
   const [fatigue, setFatigue] = useState(null);
   const [positif, setPositif] = useState('');
@@ -28,7 +28,11 @@ export const SessionBilan = ({ onSave, onSkip }) => {
 
   const canSave = ressenti !== null || fatigue !== null || positif || ameliorer || objectif;
 
+  const [saved, setSaved] = useState(false);
+
   const handleSave = () => {
+    if (saved) return;
+    setSaved(true);
     onSave({
       ressenti,
       fatigue,
@@ -133,9 +137,17 @@ export const SessionBilan = ({ onSave, onSkip }) => {
       </Card>
 
       <div className="space-y-2">
-        <Button onClick={handleSave} disabled={!canSave} className="py-4">
+        <Button onClick={handleSave} disabled={!canSave || saved} className="py-4">
           <CheckCircle size={20} /> Enregistrer le bilan <ChevronRight size={18} />
         </Button>
+        {onShowQR && (
+          <button
+            onClick={onShowQR}
+            className="w-full flex items-center justify-center gap-2 bg-blue-600/20 border border-blue-500/40 hover:bg-blue-600/30 text-blue-300 font-bold text-sm py-3 rounded-xl transition-all"
+          >
+            <QrCode size={16} /> QR pour le professeur
+          </button>
+        )}
         <button
           onClick={onSkip}
           className="w-full flex items-center justify-center gap-2 text-slate-500 hover:text-slate-300 text-sm py-2"

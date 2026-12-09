@@ -1,5 +1,5 @@
 import {
-  Activity, AlertTriangle, Calendar, Download, History, Upload
+  Activity, AlertTriangle, Calendar, Download, History, Upload, GraduationCap, QrCode
 } from 'lucide-react';
 
 const BACKUP_REMINDER_DAYS = 7;
@@ -33,7 +33,7 @@ const SecondaryAction = ({ icon, title, onClick, disabled }) => (
   </button>
 );
 
-export const MainMenu = ({ savedRMs, seances = [], setView, onCreateSeance, onExportData, onImportData, lastExportAt, safetyAccepted }) => {
+export const MainMenu = ({ savedRMs, seances = [], setView, onCreateSeance, onExportData, onImportData, lastExportAt, safetyAccepted, onRecoverSessions }) => {
   const locked = !safetyAccepted;
   const rmEntries = Object.entries(savedRMs || {});
   const lastSeance = seances[0];
@@ -77,14 +77,27 @@ export const MainMenu = ({ savedRMs, seances = [], setView, onCreateSeance, onEx
         />
       </div>
 
-      <div className="grid grid-cols-1">
+      <div className="grid grid-cols-2 gap-3">
         <SecondaryAction
           icon={<Calendar size={18} />}
           title="Historique"
           onClick={() => setView('history')}
           disabled={locked}
         />
+        <SecondaryAction
+          icon={<QrCode size={18} />}
+          title="Récupérer séances"
+          onClick={onRecoverSessions}
+          disabled={locked}
+        />
       </div>
+
+      <button
+        onClick={() => setView('teacher_hub')}
+        className="w-full flex items-center justify-center gap-2 bg-slate-800/60 border border-slate-700/60 hover:bg-slate-800 rounded-xl py-4 text-slate-300 font-semibold text-sm transition-all"
+      >
+        <GraduationCap size={18} className="text-blue-400" /> Mode Enseignant
+      </button>
 
       <div className={`bg-slate-800/60 border rounded-xl2 p-4 ${locked ? "opacity-50 border-slate-700/60" : backupStale ? "border-amber-600/60" : "border-slate-700/60"}`}>
         <div className="text-sm font-bold text-white mb-1">Sauvegarde &amp; restauration</div>

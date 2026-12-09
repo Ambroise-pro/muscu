@@ -9,6 +9,12 @@ import { SessionBuilder } from './components/views/SessionBuilder';
 import { ActiveSessionPlayer } from './components/views/ActiveSessionPlayer';
 import { SessionHistory } from './components/views/SessionHistory';
 import { SessionBilan } from './components/views/SessionBilan';
+import { StudentQR } from './components/views/StudentQR';
+import { StudentRecoveryScan } from './components/views/StudentRecoveryScan';
+import { TeacherHub } from './components/views/teacher/TeacherHub';
+import { TeacherStudentDetail } from './components/views/teacher/TeacherStudentDetail';
+import { RecoveryQR } from './components/views/teacher/RecoveryQR';
+import { Trombinoscope } from './components/views/teacher/Trombinoscope';
 
 const DEFAULT_WORKOUT_SETTINGS = { goal: 'volume', restTime: 90 };
 const PROFILE_DATA_SUFFIXES = ['rms', 'seances', 'last_export', 'safety_ack'];
@@ -81,6 +87,8 @@ export default function App() {
   });
 
   const [activeSeanceId, setActiveSeanceId] = useState(null);
+  const [teacherStudentId, setTeacherStudentId] = useState(null);
+  const [teacherRecoveryStudentId, setTeacherRecoveryStudentId] = useState(null);
   const [toast, setToast] = useState(null);
   const [showGroupsPopup, setShowGroupsPopup] = useState(false);
   const [showSafetyPopup, setShowSafetyPopup] = useState(false);
@@ -375,7 +383,19 @@ export default function App() {
     if (activeSeanceId) {
       updateSeance(activeSeanceId, (s) => ({ ...s, bilan }));
     }
+    // Stay on session_hub after bilan; student_qr is accessible via the QR button in bilan
     setView('session_hub');
+  };
+
+  const handleRecoverySessions = (recoveredData) => {
+    const incomingSeances = recoveredData.sessions || [];
+    const mergedSeances = mergeById(seances, incomingSeances.map((s, idx) => ({
+      ...s,
+      id: s.id || Date.now() + idx
+    })));
+    persistSeances(mergedSeances);
+    showToast(`${incomingSeances.length} séance${incomingSeances.length > 1 ? 's' : ''} récupérée${incomingSeances.length > 1 ? 's' : ''} !`);
+    setView('menu');
   };
 
   // --- Export / Import ---
@@ -558,6 +578,7 @@ export default function App() {
             onImportData={handleImportData}
             lastExportAt={lastExportAt}
             safetyAccepted={safetyAccepted}
+            onRecoverSessions={() => setView('student_recovery_scan')}
           />
         )}
 
@@ -597,7 +618,49 @@ export default function App() {
           <SessionBilan
             onSave={onBilanComplete}
             onSkip={() => setView('session_hub')}
+            onShowQR={activeSeance?.workout?.completedAt ? () => setView('student_qr') : null}
           />
+        )}
+
+        {view === 'student_qr' && (
+          <StudentQR
+            profile={activeProfile}
+            seance={activeSeance}
+            onDone={() => setView('session_hub')}
+          />
+        )}
+
+        {view === 'student_recovery_scan' && (
+          <StudentRecoveryScan
+            onRecoveryComplete={handleRecoverySessions}
+            onCancel={() => setView('menu')}
+          />
+        )}
+
+        {view === 'teacher_hub' && (
+          <TeacherHub
+            setView={setView}
+            onSelectStudent={(id) => setTeacherStudentId(id)}
+          />
+        )}
+
+        {view === 'teacher_student' && teacherStudentId && (
+          <TeacherStudentDetail
+            studentId={teacherStudentId}
+            setView={setView}
+            onSelectStudentForRecovery={(id) => setTeacherRecoveryStudentId(id)}
+          />
+        )}
+
+        {view === 'teacher_recovery' && (teacherRecoveryStudentId || teacherStudentId) && (
+          <RecoveryQR
+            studentId={teacherRecoveryStudentId || teacherStudentId}
+            setView={setView}
+          />
+        )}
+
+        {view === 'teacher_trombi' && (
+          <Trombinoscope setView={setView} />
         )}
 
         {view === 'history' && (
