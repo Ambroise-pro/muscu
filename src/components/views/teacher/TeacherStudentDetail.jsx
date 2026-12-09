@@ -53,8 +53,8 @@ const SessionRow = ({ session }) => {
           {/* Exercises */}
           <div className="space-y-2">
             {items.map((item, i) => {
-              const doneSets = (item.seriesPlan || []).filter(s => s.done);
-              const maxWeight = doneSets.length > 0 ? Math.max(...doneSets.map(s => s.weight || 0)) : item.weight;
+              const doneCount = typeof item.done === 'number' ? item.done : (item.seriesPlan || []).filter(s => s.done).length;
+              const maxWeight = item.weight;
               return (
                 <div key={i} className="flex items-start justify-between gap-2">
                   <div>
@@ -65,7 +65,7 @@ const SessionRow = ({ session }) => {
                     )}
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="text-slate-200 text-xs">{doneSets.length}/{item.sets} séries</div>
+                    <div className="text-slate-200 text-xs">{doneCount}/{item.sets} séries</div>
                     {maxWeight > 0 && <div className="text-slate-400 text-[11px]">{maxWeight} kg</div>}
                   </div>
                 </div>

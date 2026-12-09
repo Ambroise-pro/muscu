@@ -21,7 +21,7 @@ function generateId() {
 
 const RESSENTIS = ['', '😩', '😕', '😐', '😊', '🤩'];
 
-export const TeacherHub = ({ setView, onSelectStudent }) => {
+export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
   const [data, setData] = useState(loadTeacherData);
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState(null);
@@ -222,7 +222,7 @@ export const TeacherHub = ({ setView, onSelectStudent }) => {
           <p className="text-slate-400 text-sm mt-1">{data.students.length} élève{data.students.length !== 1 ? 's' : ''}</p>
         </div>
         <button
-          onClick={() => setView('menu')}
+          onClick={() => (onBack ? onBack() : setView('menu'))}
           className="text-slate-400 hover:text-white text-sm border border-slate-700 rounded-full px-3 py-1"
         >
           Retour

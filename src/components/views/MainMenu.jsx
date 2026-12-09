@@ -1,5 +1,5 @@
 import {
-  Activity, AlertTriangle, Calendar, Download, History, Upload, GraduationCap, QrCode
+  Activity, AlertTriangle, Calendar, Download, History, Upload, QrCode
 } from 'lucide-react';
 
 const BACKUP_REMINDER_DAYS = 7;
@@ -92,14 +92,7 @@ export const MainMenu = ({ savedRMs, seances = [], setView, onCreateSeance, onEx
         />
       </div>
 
-      <button
-        onClick={() => setView('teacher_hub')}
-        className="w-full flex items-center justify-center gap-2 bg-slate-800/60 border border-slate-700/60 hover:bg-slate-800 rounded-xl py-4 text-slate-300 font-semibold text-sm transition-all"
-      >
-        <GraduationCap size={18} className="text-blue-400" /> Mode Enseignant
-      </button>
-
-      <div className={`bg-slate-800/60 border rounded-xl2 p-4 ${locked ? "opacity-50 border-slate-700/60" : backupStale ? "border-amber-600/60" : "border-slate-700/60"}`}>
+<div className={`bg-slate-800/60 border rounded-xl2 p-4 ${locked ? "opacity-50 border-slate-700/60" : backupStale ? "border-amber-600/60" : "border-slate-700/60"}`}>
         <div className="text-sm font-bold text-white mb-1">Sauvegarde &amp; restauration</div>
         <p className="text-slate-400 text-xs mb-3">
           Exportez un fichier et importez-le sur une autre tablette (ajout sans écraser).

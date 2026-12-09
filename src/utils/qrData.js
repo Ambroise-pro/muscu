@@ -20,19 +20,17 @@ function base64ToUint8(b64) {
 }
 
 function minifySeance(seance) {
-  const items = (seance.workout?.items || []).map(item => ({
-    muscle: item.muscle,
-    exercise: item.exercise,
-    sets: item.sets,
-    reps: item.reps,
-    weight: item.weight,
-    machineSettings: item.machineSettings || undefined,
-    seriesPlan: (item.seriesPlan || []).map(s => ({
-      weight: s.weight,
-      reps: s.reps,
-      done: s.done
-    }))
-  }));
+  const items = (seance.workout?.items || []).map(item => {
+    const doneCount = (item.seriesPlan || []).filter(s => s.done).length;
+    return {
+      muscle: item.muscle,
+      exercise: item.exercise,
+      sets: (item.seriesPlan || []).length || item.sets,
+      reps: item.reps,
+      weight: item.weight,
+      done: doneCount
+    };
+  });
 
   const rmCalcs = (seance.rmCalcs || []).map(c => ({
     exercise: c.exercise,

@@ -53,7 +53,7 @@ export const StudentQR = ({ profile, seance, onDone }) => {
       {/* QR Code */}
       <div className="flex justify-center">
         {qrData ? (
-          <QRCodeDisplay data={qrData} size={280} />
+          <QRCodeDisplay data={qrData} size={Math.min(320, typeof window !== 'undefined' ? window.innerWidth - 48 : 320)} />
         ) : (
           <div className="text-slate-500 text-sm py-10">Génération du QR en cours…</div>
         )}
