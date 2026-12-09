@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Plus, QrCode, Users, Image, ChevronRight, Trash2, Search, GraduationCap, ChevronDown, ChevronLeft, CheckCircle, AlertTriangle, Check, UserCheck, Pencil } from 'lucide-react';
 import { QRScanner } from './QRScanner';
 import { StudentEditForm } from './StudentEditForm';
+import { buildDemoClass } from '../../../utils/demoClass';
 import { decodeSession, isValidMuscuQR } from '../../../utils/qrData';
 import { findBestMatch, getRankedMatches } from '../../../utils/fuzzyMatch';
 
@@ -469,6 +470,10 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
     const cls = { id: generateId(), name: name.trim() };
     persist({ ...data, classes: [...classes, cls], activeClassId: cls.id });
   };
+  const addDemoClass = () => {
+    const { cls, students } = buildDemoClass();
+    persist({ ...data, classes: [...classes, cls], students: [...students, ...data.students], activeClassId: cls.id });
+  };
   const renameClass = () => {
     const name = prompt('Nouveau nom de la classe :', activeClassObj.name);
     if (!name?.trim()) return;
@@ -704,6 +709,11 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
             <Plus size={12} /> Classe
           </button>
         </div>
+        {!classes.some(c => c.name === 'Classe exemple') && (
+          <button onClick={addDemoClass} className="text-xs text-purple-300/80 hover:text-purple-200 underline underline-offset-2">
+            Ajouter une classe d'exemple (6 élèves, 5 séances chacun)
+          </button>
+        )}
         {activeClassObj && (
           <div className="flex gap-3 text-xs">
             <button onClick={renameClass} className="flex items-center gap-1 text-slate-400 hover:text-white">
