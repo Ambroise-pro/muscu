@@ -33,14 +33,25 @@ function minifySeance(seance) {
       done: s.done
     }))
   }));
+
+  const rmCalcs = (seance.rmCalcs || []).map(c => ({
+    exercise: c.exercise,
+    muscle: c.muscle,
+    rmResult: c.rmResult,
+    weightInput: c.weightInput,
+    repsInput: c.repsInput,
+    date: c.date
+  }));
+
   return {
     id: seance.id,
     createdAt: seance.createdAt,
-    workout: {
-      settings: seance.workout?.settings,
+    rmCalcs: rmCalcs.length > 0 ? rmCalcs : undefined,
+    workout: seance.workout ? {
+      settings: seance.workout.settings,
       items,
-      completedAt: seance.workout?.completedAt
-    },
+      completedAt: seance.workout.completedAt
+    } : undefined,
     bilan: seance.bilan || undefined
   };
 }

@@ -10,7 +10,8 @@ export const StudentQR = ({ profile, seance, onDone }) => {
   }, [profile, seance]);
 
   const exerciseCount = seance?.workout?.items?.length || 0;
-  const completedAt = seance?.workout?.completedAt;
+  const rmCount = seance?.rmCalcs?.length || 0;
+  const completedAt = seance?.workout?.completedAt || seance?.createdAt;
 
   return (
     <div className="space-y-5 animate-fade-in pb-8">
@@ -20,14 +21,14 @@ export const StudentQR = ({ profile, seance, onDone }) => {
           <h2 className="text-2xl font-bold text-white">QR Professeur</h2>
         </div>
         <p className="text-slate-400 text-sm">
-          Montrez ce QR code à votre professeur pour qu'il scanne votre séance.
+          Montrez ce QR code à votre professeur pour qu'il scanne votre séance du jour.
         </p>
       </div>
 
       {/* Session summary */}
       <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl px-4 py-3">
-        <div className="text-slate-400 text-xs font-semibold uppercase tracking-wide mb-2">Séance terminée</div>
-        <div className="flex items-center justify-between text-sm">
+        <div className="text-slate-400 text-xs font-semibold uppercase tracking-wide mb-2">Contenu de la séance</div>
+        <div className="flex items-center justify-between text-sm mb-1">
           <span className="text-white font-semibold">{profile?.name}</span>
           {completedAt && (
             <span className="text-slate-400 text-xs">
@@ -35,11 +36,17 @@ export const StudentQR = ({ profile, seance, onDone }) => {
             </span>
           )}
         </div>
-        <div className="text-slate-500 text-xs mt-1">
-          {exerciseCount} exercice{exerciseCount !== 1 ? 's' : ''}
-          {seance?.workout?.settings?.goal && ` · ${
-            { volume: 'Volume', tonification: 'Tonification', puissance: 'Puissance' }[seance.workout.settings.goal] || ''
-          }`}
+        <div className="text-slate-500 text-xs space-y-0.5">
+          {rmCount > 0 && <div>· {rmCount} calcul{rmCount > 1 ? 's' : ''} 1RM</div>}
+          {exerciseCount > 0 && (
+            <div>
+              · {exerciseCount} exercice{exerciseCount !== 1 ? 's' : ''}
+              {seance?.workout?.settings?.goal && ` (${
+                { volume: 'Volume', tonification: 'Tonification', puissance: 'Puissance' }[seance.workout.settings.goal] || ''
+              })`}
+            </div>
+          )}
+          {seance?.bilan && <div>· Bilan de séance inclus</div>}
         </div>
       </div>
 
