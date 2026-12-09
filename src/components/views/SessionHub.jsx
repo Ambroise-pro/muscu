@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, ArrowLeft, Calculator, CheckCircle, ClipboardCopy, Dumbbell, Download, MessageSquare } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Calculator, CheckCircle, ClipboardCopy, Dumbbell, Download, MessageSquare, QrCode } from 'lucide-react';
 import { Card } from '../ui/Card';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { formatTime } from '../../utils/format';
@@ -19,7 +19,7 @@ const HubAction = ({ icon, title, desc, onClick, tint }) => (
   </button>
 );
 
-export const SessionHub = ({ setView, activeSeance, showToast, onExportSeance }) => {
+export const SessionHub = ({ setView, activeSeance, showToast, onExportSeance, onShowQR }) => {
   const [showQuitConfirm, setShowQuitConfirm] = useState(false);
   const rmCalcs = activeSeance?.rmCalcs || [];
   const workout = activeSeance?.workout;
@@ -74,6 +74,12 @@ export const SessionHub = ({ setView, activeSeance, showToast, onExportSeance })
                 className="flex items-center gap-1.5 border border-slate-600 text-slate-300 hover:bg-slate-800 rounded-lg px-3 py-1.5 text-xs font-bold"
               >
                 <ClipboardCopy size={14} /> Copier vers le Carnet
+              </button>
+              <button
+                onClick={() => onShowQR?.()}
+                className="flex items-center gap-1.5 border border-blue-600/60 bg-blue-600/15 text-blue-300 hover:bg-blue-600/25 rounded-lg px-3 py-1.5 text-xs font-bold"
+              >
+                <QrCode size={14} /> QR Professeur
               </button>
             </div>
           </div>

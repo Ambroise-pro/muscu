@@ -588,6 +588,7 @@ export default function App() {
             activeSeance={activeSeance}
             showToast={showToast}
             onExportSeance={handleExportSeance}
+            onShowQR={() => setView('student_qr')}
           />
         )}
 
@@ -618,7 +619,7 @@ export default function App() {
           <SessionBilan
             onSave={onBilanComplete}
             onSkip={() => setView('session_hub')}
-            onShowQR={activeSeance?.workout?.completedAt ? () => setView('student_qr') : null}
+            onShowQR={null}
           />
         )}
 
