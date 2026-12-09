@@ -565,6 +565,7 @@ export default function App() {
             onRename={renameProfile}
             onDelete={deleteProfile}
             onImportProfile={triggerImportAsNewProfile}
+            onTeacherMode={() => setView('teacher_hub')}
           />
         )}
 
@@ -641,6 +642,7 @@ export default function App() {
         {view === 'teacher_hub' && (
           <TeacherHub
             setView={setView}
+            onBack={() => setView(activeProfileId ? 'menu' : 'profile_select')}
             onSelectStudent={(id) => setTeacherStudentId(id)}
           />
         )}

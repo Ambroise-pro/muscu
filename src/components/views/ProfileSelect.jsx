@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Edit2, Plus, Trash2, Upload, User } from 'lucide-react';
+import { Edit2, GraduationCap, Plus, Trash2, Upload, User } from 'lucide-react';
 import { Card } from '../ui/Card';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 
-export const ProfileSelect = ({ profiles = [], onSelect, onCreate, onRename, onDelete, onImportProfile }) => {
+export const ProfileSelect = ({ profiles = [], onSelect, onCreate, onRename, onDelete, onImportProfile, onTeacherMode }) => {
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
   const [renamingId, setRenamingId] = useState(null);
@@ -128,6 +128,17 @@ export const ProfileSelect = ({ profiles = [], onSelect, onCreate, onRename, onD
             className="inline-flex items-center gap-1.5 text-slate-400 hover:text-accent text-sm font-semibold"
           >
             <Upload size={14} /> Tablette oubliée ? Importer mon profil
+          </button>
+        </div>
+      )}
+
+      {onTeacherMode && (
+        <div className="text-center pt-1">
+          <button
+            onClick={onTeacherMode}
+            className="inline-flex items-center gap-1.5 text-blue-400/70 hover:text-blue-300 text-sm font-semibold"
+          >
+            <GraduationCap size={14} /> Mode Enseignant
           </button>
         </div>
       )}
