@@ -16,6 +16,7 @@ function saveTeacherData(data) {
 }
 
 const RESSENTIS = ['', '😩', '😕', '😐', '😊', '🤩'];
+const RESSENTI_LABELS = ['', 'Très difficile', 'Difficile', 'Correct', 'Bien', 'Excellent'];
 const FATIGUE_LABELS = ['', 'Aucune', 'Légère', 'Modérée', 'Forte', 'Épuisé(e)'];
 
 const StatCard = ({ label, value, sub, color = 'text-blue-400' }) => (
@@ -44,11 +45,11 @@ const SessionRow = ({ session }) => {
           <div className="text-white text-sm font-semibold">
             {new Date(date).toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: 'short' })}
           </div>
-          <div className="text-slate-400 text-xs mt-0.5">
-            {items.length} exercice{items.length !== 1 ? 's' : ''}
-            {goal && ` · ${getGoalLabel(goal)}`}
-            {bilan?.ressenti && ` · ${RESSENTIS[bilan.ressenti]}`}
-            {bilan?.fatigue && ` · ${FATIGUE_LABELS[bilan.fatigue]}`}
+          <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1 text-xs">
+            <span className="text-slate-300">{items.length} exercice{items.length !== 1 ? 's' : ''}</span>
+            {goal && <span className="text-slate-400">Objectif : <span className="text-purple-300 font-semibold">{getGoalLabel(goal)}</span></span>}
+            {bilan?.ressenti && <span className="text-slate-400">Ressenti : <span className="text-slate-200 font-semibold">{RESSENTIS[bilan.ressenti]} {RESSENTI_LABELS[bilan.ressenti]}</span></span>}
+            {bilan?.fatigue && <span className="text-slate-400">Fatigue : <span className="text-slate-200 font-semibold">{FATIGUE_LABELS[bilan.fatigue]}</span></span>}
           </div>
         </div>
         {open ? <ChevronUp size={16} className="text-slate-500" /> : <ChevronDown size={16} className="text-slate-500" />}
