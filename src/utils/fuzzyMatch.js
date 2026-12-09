@@ -24,60 +24,63 @@ function normalize(str) {
     .trim();
 }
 
+function strSim(a, b) {
+  if (a === b) return 1.0;
+  const len = Math.max(a.length, b.length);
+  return len === 0 ? 1.0 : 1 - levenshtein(a, b) / len;
+}
+
+// Best-word match: for each word in `query`, find the closest word in `name`.
+// If the query is a single first name and the name is "NOM Prénom", this gives 1.0.
+function tokenScore(query, name) {
+  const qw = query.split(' ').filter(w => w.length >= 2);
+  const nw = name.split(' ').filter(w => w.length >= 2);
+  if (!qw.length || !nw.length) return 0;
+
+  const scores = qw.map(q => Math.max(...nw.map(n => strSim(q, n))));
+  const avg = scores.reduce((s, v) => s + v, 0) / scores.length;
+  const max = Math.max(...scores);
+  // If any single word matches very well, let that dominate
+  return max >= 0.8 ? max : avg;
+}
+
 export function similarity(a, b) {
   const na = normalize(a);
   const nb = normalize(b);
   if (na === nb) return 1.0;
-  const dist = levenshtein(na, nb);
-  const maxLen = Math.max(na.length, nb.length);
-  if (maxLen === 0) return 1.0;
-  return 1 - dist / maxLen;
-}
 
-// Also try reversed words (Prénom NOM vs NOM Prénom)
-function similarityWithReverse(a, b) {
-  const direct = similarity(a, b);
-  const reversed = similarity(a, b.split(' ').reverse().join(' '));
-  return Math.max(direct, reversed);
+  const full = strSim(na, nb);
+  const fullRev = strSim(na, nb.split(' ').reverse().join(' '));
+  const token = tokenScore(na, nb);
+  const tokenRev = tokenScore(na, nb.split(' ').reverse().join(' '));
+
+  return Math.max(full, fullRev, token, tokenRev);
 }
 
 export function findBestMatch(query, students, threshold = 0.6) {
-  if (!query || !students || students.length === 0) return null;
-
-  let bestStudent = null;
-  let bestScore = 0;
-
+  if (!query || !students?.length) return null;
+  let best = null, bestScore = 0;
   for (const student of students) {
-    let score = similarityWithReverse(query, student.name);
-
+    let score = similarity(query, student.name);
     for (const alias of student.aliases || []) {
-      score = Math.max(score, similarityWithReverse(query, alias));
+      score = Math.max(score, similarity(query, alias));
     }
-
-    if (score > bestScore) {
-      bestScore = score;
-      bestStudent = student;
-    }
+    if (score > bestScore) { bestScore = score; best = student; }
   }
-
-  if (bestScore >= threshold) {
-    return { student: bestStudent, score: bestScore };
-  }
-  return null;
+  return bestScore >= threshold ? { student: best, score: bestScore } : null;
 }
 
 export function getRankedMatches(query, students, limit = 5) {
-  if (!query || !students || students.length === 0) return [];
-
+  if (!query || !students?.length) return [];
   return students
     .map(student => {
-      let score = similarityWithReverse(query, student.name);
+      let score = similarity(query, student.name);
       for (const alias of student.aliases || []) {
-        score = Math.max(score, similarityWithReverse(query, alias));
+        score = Math.max(score, similarity(query, alias));
       }
       return { student, score };
     })
-    .filter(r => r.score > 0.3)
+    .filter(r => r.score > 0.4)
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);
 }
