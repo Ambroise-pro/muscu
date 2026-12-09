@@ -17,10 +17,28 @@ function generateId() {
 }
 
 function cropCanvas(canvas, x, y, w, h) {
+  const targetW = Math.min(w, 100);
+  const targetH = Math.round(targetW * h / w);
   const out = document.createElement('canvas');
-  out.width = w; out.height = h;
-  out.getContext('2d').drawImage(canvas, x, y, w, h, 0, 0, w, h);
-  return out.toDataURL('image/jpeg', 0.7);
+  out.width = targetW; out.height = targetH;
+  out.getContext('2d').drawImage(canvas, x, y, w, h, 0, 0, targetW, targetH);
+  return out.toDataURL('image/jpeg', 0.72);
+}
+
+// Find contiguous bands where values[i] >= threshold, at least `minimum` long
+function denseBands(values, threshold, minimum, gap = 2) {
+  const bands = [];
+  let start = -1, last = -1;
+  for (let i = 0; i <= values.length + gap; i++) {
+    if (values[i] >= threshold) {
+      if (start === -1) start = i;
+      last = i;
+    } else if (start !== -1 && i - last > gap) {
+      if (last + 1 - start >= minimum) bands.push([start, last + 1]);
+      start = -1;
+    }
+  }
+  return bands;
 }
 
 // Group items into clusters based on a coordinate, using adaptive threshold
@@ -44,127 +62,103 @@ function clusterCenter(cluster, getVal) {
   return cluster.reduce((s, x) => s + getVal(x), 0) / cluster.length;
 }
 
-async function parsePDF(file, cols, rows, onProgress) {
-  const pdfjsLib = await import('pdfjs-dist');
+async function parsePDF(file, _cols, _rows, onProgress) {
+  const pdfjsLib = await import(‘pdfjs-dist’);
   pdfjsLib.GlobalWorkerOptions.workerSrc =
-    'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs';
+    ‘https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs’;
 
   const buffer = await file.arrayBuffer();
   const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
   const page = await pdf.getPage(1);
   const viewport = page.getViewport({ scale: 2.0 });
-  const W = viewport.width;
-  const H = viewport.height;
+  const W = viewport.width, H = viewport.height;
 
-  const canvas = document.createElement('canvas');
+  const canvas = document.createElement(‘canvas’);
   canvas.width = W; canvas.height = H;
-  await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-  onProgress(40);
+  const ctx = canvas.getContext(‘2d’, { willReadFrequently: true });
+  await page.render({ canvasContext: ctx, viewport }).promise;
+  onProgress(30);
 
   const textContent = await page.getTextContent();
-  onProgress(65);
+  onProgress(50);
 
-  // Map every text item to canvas coordinates
-  const items = textContent.items
-    .filter(item => item.str && item.str.trim().length > 1)
+  const isNameLike = s => s.length >= 2 && /^[A-Za-zÀ-ÿ’’\-\s]+$/.test(s.trim());
+  const textItems = textContent.items
+    .filter(item => item.str && item.str.trim().length >= 2)
     .map(item => {
       const [cx, cy] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
       return { str: item.str.trim(), cx, cy };
     });
 
-  // ── Step 1: cluster items by Y to find horizontal text bands ──────────────
-  const yThresh = H / rows / 2.5;
-  const yBands = clusterByCoord(items, i => i.cy, yThresh)
-    .sort((a, b) => clusterCenter(a, i => i.cy) - clusterCenter(b, i => i.cy));
+  // Portrait detection via pixel density (adapted from EPS-BARLETTA/Mon-Carnet-de-bord)
+  const pixels = ctx.getImageData(0, 0, W, H).data;
+  const dark = new Uint8Array(W * H);
+  const rowDark = new Float32Array(H);
 
-  // ── Step 2: keep only student name bands ──────────────────────────────────
-  // A student name band must:
-  //   1. Span > 40% of page width (spread across columns)
-  //   2. Have ≥2 items that look like names: letters/hyphens/spaces only, no digits
-  //      → filters out header rows with dates, URLs, version strings, etc.
-  //   3. Those name-like items must form at least 2 distinct x-groups (columns)
-  const isNameLike = s => s.length >= 2 && /^[A-Za-zÀ-ÿ'’\-\s]+$/.test(s.trim());
-
-  const nameRowBands = yBands.filter(band => {
-    const xs = band.map(i => i.cx);
-    if (xs.length < 2) return false;
-    if ((Math.max(...xs) - Math.min(...xs)) <= W * 0.4) return false;
-    const nameLike = band.filter(i => isNameLike(i.str));
-    if (nameLike.length < 2) return false;
-    const xGroups = clusterByCoord(nameLike, i => i.cx, W / cols / 2);
-    return xGroups.length >= 2;
-  }).slice(0, rows);
-
-  // ── Step 3: derive cell Y boundaries from name band positions ─────────────
-  //    The name text sits at the BOTTOM of each cell.
-  //    We use the top of each name band as the bottom of the photo area.
-  //    The photo area starts where the previous band ended (or the top margin).
-
-  // For each band, minimum cy in the band ≈ top edge of the text block
-  const bandTopY = nameRowBands.map(band => Math.min(...band.map(i => i.cy)));
-  // mean cy of band ≈ baseline of the text
-  const bandMidY = nameRowBands.map(band => clusterCenter(band, i => i.cy));
-
-  // Estimate cell height from spacing between name bands
-  let cellH;
-  if (nameRowBands.length >= 2) {
-    const spacings = [];
-    for (let i = 1; i < bandMidY.length; i++) spacings.push(bandMidY[i] - bandMidY[i - 1]);
-    cellH = spacings.reduce((s, v) => s + v, 0) / spacings.length;
-  } else {
-    cellH = H / rows; // fallback
+  for (let y = 0; y < H; y++) {
+    let count = 0;
+    for (let x = 0; x < W; x++) {
+      const p = y * W + x;
+      const off = p * 4;
+      if (Math.min(pixels[off], pixels[off + 1], pixels[off + 2]) < 200) {
+        dark[p] = 1;
+        count++;
+      }
+    }
+    // Full-width dark rows are borders/dividers — ignore them
+    rowDark[y] = count > 0.94 * W ? 0 : count;
   }
 
-  // Top of first row = top of first name band minus (cellH minus name text height)
-  // Name occupies ~18% of cell, so photo occupies ~82%
-  const nameAreaH = cellH * 0.18;
-  const photoH = cellH - nameAreaH;
+  const portraitRowBands = denseBands(rowDark, W * 0.085, Math.max(32, H * 0.045));
+  onProgress(70);
 
-  // ── Step 4: derive cell X boundaries ──────────────────────────────────────
-  //    Use name-like items from all student bands to find column x-centers
-  const allNameItems = nameRowBands.flat().filter(i => isNameLike(i.str));
-  const xThresh = W / cols / 2;
-  const xClusters = clusterByCoord(allNameItems, i => i.cx, xThresh)
-    .sort((a, b) => clusterCenter(a, i => i.cx) - clusterCenter(b, i => i.cx))
-    .slice(0, cols);
-
-  // Build column left edges from x-cluster centers
-  const colCenters = xClusters.map(cl => clusterCenter(cl, i => i.cx));
-  // Estimate column width
-  let colW;
-  if (colCenters.length >= 2) {
-    const diffs = [];
-    for (let i = 1; i < colCenters.length; i++) diffs.push(colCenters[i] - colCenters[i - 1]);
-    colW = diffs.reduce((s, v) => s + v, 0) / diffs.length;
-  } else {
-    colW = W / cols;
+  if (!portraitRowBands.length) {
+    throw new Error(‘Aucune photo détectée. Vérifiez que le PDF contient bien les photos des élèves.’);
   }
-  const colLefts = colCenters.map(cx => Math.max(0, cx - colW * 0.5));
 
-  // ── Step 5: build cells ───────────────────────────────────────────────────
+  // For each portrait row band, detect individual columns
+  const grid = portraitRowBands.map(([top, bottom]) => {
+    const rowH = bottom - top;
+    const colDark = new Float32Array(W);
+    for (let y = top; y < bottom; y++) {
+      for (let x = 0; x < W; x++) colDark[x] += dark[y * W + x];
+    }
+    const portraits = denseBands(colDark, rowH * 0.32, Math.max(12, rowH * 0.34))
+      .filter(([l, r]) => {
+        const ratio = (r - l) / rowH;
+        return ratio >= 0.34 && ratio <= 1.37;
+      });
+    return { top, bottom, portraits };
+  }).filter(row => row.portraits.length > 0);
+
+  if (!grid.length) {
+    throw new Error(‘Impossible de détecter les portraits. Essayez en important une image (JPG/PNG).’);
+  }
+
+  // Build cells: photo from pixel bounds, name from text items below each portrait
   const cells = [];
+  for (let ri = 0; ri < grid.length; ri++) {
+    const row = grid[ri];
+    const nextTop = grid[ri + 1]?.top ?? H;
 
-  for (let r = 0; r < nameRowBands.length; r++) {
-    const band = nameRowBands[r];
-    const photoTop = bandTopY[r] - photoH;
+    for (const [left, right] of row.portraits) {
+      const colW = right - left;
 
-    // For each column, find the name text closest to that column's center
-    for (let c = 0; c < cols; c++) {
-      const cx = colCenters[c] ?? (c + 0.5) * colW;
-      const left = colLefts[c] ?? c * colW;
-      const width = colW;
-
-      // Find name-like text items in this column+row band
-      const colItems = band
-        .filter(i => Math.abs(i.cx - cx) < colW * 0.6 && isNameLike(i.str))
+      const nameItems = textItems
+        .filter(item =>
+          item.cx >= left - colW * 0.3 &&
+          item.cx <= right + colW * 0.3 &&
+          item.cy >= row.bottom - 5 &&
+          item.cy <= nextTop &&
+          isNameLike(item.str)
+        )
         .sort((a, b) => a.cy - b.cy);
 
-      const name = colItems.map(i => i.str).join(' ').trim();
-
+      const name = nameItems.map(i => i.str).join(‘ ‘).trim();
       cells.push({
         name,
-        photo: cropCanvas(canvas, left, Math.max(0, photoTop), width, photoH),
-        skip: !name
+        photo: cropCanvas(canvas, left, row.top, colW, row.bottom - row.top),
+        skip: !name,
       });
     }
   }
@@ -352,25 +346,34 @@ export const Trombinoscope = ({ setView }) => {
 
       {hasFile && !analyzed && (
         <>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-3">
-              <label className="text-slate-400 text-xs font-semibold uppercase block mb-2">Lignes</label>
-              <div className="flex items-center gap-2">
-                <button onClick={() => setRows(r => Math.max(1, r - 1))} className="bg-slate-700 w-8 h-8 rounded-lg text-white font-bold">-</button>
-                <span className="flex-1 text-center text-white font-bold">{rows}</span>
-                <button onClick={() => setRows(r => Math.min(20, r + 1))} className="bg-slate-700 w-8 h-8 rounded-lg text-white font-bold">+</button>
+          {!isPDF && (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-3">
+                  <label className="text-slate-400 text-xs font-semibold uppercase block mb-2">Lignes</label>
+                  <div className="flex items-center gap-2">
+                    <button onClick={() => setRows(r => Math.max(1, r - 1))} className="bg-slate-700 w-8 h-8 rounded-lg text-white font-bold">-</button>
+                    <span className="flex-1 text-center text-white font-bold">{rows}</span>
+                    <button onClick={() => setRows(r => Math.min(20, r + 1))} className="bg-slate-700 w-8 h-8 rounded-lg text-white font-bold">+</button>
+                  </div>
+                </div>
+                <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-3">
+                  <label className="text-slate-400 text-xs font-semibold uppercase block mb-2">Colonnes</label>
+                  <div className="flex items-center gap-2">
+                    <button onClick={() => setCols(c => Math.max(1, c - 1))} className="bg-slate-700 w-8 h-8 rounded-lg text-white font-bold">-</button>
+                    <span className="flex-1 text-center text-white font-bold">{cols}</span>
+                    <button onClick={() => setCols(c => Math.min(10, c + 1))} className="bg-slate-700 w-8 h-8 rounded-lg text-white font-bold">+</button>
+                  </div>
+                </div>
               </div>
-            </div>
-            <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-3">
-              <label className="text-slate-400 text-xs font-semibold uppercase block mb-2">Colonnes</label>
-              <div className="flex items-center gap-2">
-                <button onClick={() => setCols(c => Math.max(1, c - 1))} className="bg-slate-700 w-8 h-8 rounded-lg text-white font-bold">-</button>
-                <span className="flex-1 text-center text-white font-bold">{cols}</span>
-                <button onClick={() => setCols(c => Math.min(10, c + 1))} className="bg-slate-700 w-8 h-8 rounded-lg text-white font-bold">+</button>
-              </div>
-            </div>
-          </div>
-          <p className="text-slate-500 text-xs text-center">{rows * cols} élèves attendus</p>
+              <p className="text-slate-500 text-xs text-center">{rows * cols} élèves attendus</p>
+            </>
+          )}
+          {isPDF && (
+            <p className="text-slate-400 text-xs text-center bg-slate-800/40 rounded-xl px-4 py-2">
+              Détection automatique de la grille de photos
+            </p>
+          )}
 
           {error && <p className="text-red-400 text-sm text-center bg-red-900/20 rounded-xl px-4 py-3">{error}</p>}
 
