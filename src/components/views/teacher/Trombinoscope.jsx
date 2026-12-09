@@ -105,11 +105,11 @@ async function parsePDF(file, _cols, _rows, onProgress) {
         count++;
       }
     }
-    // Full-width dark rows are borders/dividers — ignore them
-    rowDark[y] = count > 0.94 * W ? 0 : count;
+    // Nearly-full-width dark rows are borders/dividers — ignore them
+    rowDark[y] = count > 0.98 * W ? 0 : count;
   }
 
-  const portraitRowBands = denseBands(rowDark, W * 0.085, Math.max(32, H * 0.045));
+  const portraitRowBands = denseBands(rowDark, W * 0.03, Math.max(28, H * 0.04));
   onProgress(70);
 
   if (!portraitRowBands.length) {
@@ -123,7 +123,7 @@ async function parsePDF(file, _cols, _rows, onProgress) {
     for (let y = top; y < bottom; y++) {
       for (let x = 0; x < W; x++) colDark[x] += dark[y * W + x];
     }
-    const portraits = denseBands(colDark, rowH * 0.32, Math.max(12, rowH * 0.34))
+    const portraits = denseBands(colDark, rowH * 0.1, Math.max(10, rowH * 0.28))
       .filter(([l, r]) => {
         const ratio = (r - l) / rowH;
         return ratio >= 0.34 && ratio <= 1.37;
@@ -187,7 +187,7 @@ async function parseImage(imgEl, cols, rows, onProgress) {
       const y = r * cellH;
       const nameY = y + Math.round(cellH * 0.72);
       nameCanvases.push(cropCellCanvas(imgEl, x, nameY, cellW, cellH - Math.round(cellH * 0.72)));
-      photos.push(cropPhotoFromCanvas(imgEl, x, y, cellW, cellH));
+      photos.push(cropCanvas(imgEl, x, y, cellW, cellH));
     }
   }
 

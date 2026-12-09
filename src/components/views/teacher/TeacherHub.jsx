@@ -608,52 +608,77 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
   );
 
   return (
-    <div className="space-y-5 animate-fade-in pb-8">
-      <div className="flex items-center justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <GraduationCap size={22} className="text-blue-400" />
-            <h2 className="text-2xl font-bold text-white">Mode Enseignant</h2>
+    <div className="space-y-4 animate-fade-in pb-8">
+
+      {/* Header card */}
+      <div className="relative overflow-hidden rounded-xl2 p-4" style={{ background: 'linear-gradient(135deg, rgba(109,40,217,0.22) 0%, rgba(30,27,75,0.35) 100%)', border: '1px solid rgba(139,92,246,0.2)' }}>
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-1.5 mb-1.5">
+              <GraduationCap size={14} className="text-purple-400" />
+              <span className="text-purple-300/70 text-[11px] font-bold uppercase tracking-wider">Espace enseignant</span>
+            </div>
+            <h2 className="text-2xl font-black text-white">Vue d'ensemble</h2>
           </div>
-          <p className="text-slate-400 text-sm mt-1">{data.students.length} élève{data.students.length !== 1 ? 's' : ''}</p>
+          <button
+            onClick={() => (onBack ? onBack() : setView('menu'))}
+            className="text-slate-400 hover:text-white bg-slate-800/60 border border-slate-700/50 hover:border-slate-600 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors shrink-0"
+          >
+            Quitter
+          </button>
         </div>
-        <button
-          onClick={() => (onBack ? onBack() : setView('menu'))}
-          className="text-slate-400 hover:text-white text-sm border border-slate-700 rounded-full px-3 py-1"
-        >
-          Retour
-        </button>
+        {data.students.length > 0 && (
+          <div className="mt-3 flex items-baseline gap-1.5">
+            <span className="text-2xl font-black text-white">{data.students.length}</span>
+            <span className="text-slate-400 text-sm">élève{data.students.length !== 1 ? 's' : ''} enregistré{data.students.length !== 1 ? 's' : ''}</span>
+          </div>
+        )}
       </div>
 
+      {/* Action grid */}
       <div className="grid grid-cols-2 gap-3">
         <button
           onClick={() => setMode('scan')}
-          className="flex flex-col items-center justify-center gap-2 bg-blue-600/20 border-2 border-blue-500/60 hover:bg-blue-600/30 rounded-xl py-5 transition-all"
+          className="flex flex-col items-center justify-center gap-2.5 rounded-xl2 py-5 transition-all active:scale-[0.98]"
+          style={{ background: 'linear-gradient(145deg, rgba(29,78,216,0.25) 0%, rgba(37,99,235,0.1) 100%)', border: '1px solid rgba(59,130,246,0.25)' }}
         >
-          <QrCode size={28} className="text-blue-400" />
-          <span className="text-blue-200 font-bold text-sm">Scanner séances</span>
-          <span className="text-blue-400/70 text-xs text-center">QR de fin de séance</span>
+          <div className="w-11 h-11 rounded-xl bg-blue-500/20 flex items-center justify-center">
+            <QrCode size={22} className="text-blue-400" />
+          </div>
+          <div className="text-center">
+            <div className="text-blue-100 font-bold text-sm">Scanner séances</div>
+            <div className="text-blue-400/60 text-xs mt-0.5">QR fin de séance</div>
+          </div>
         </button>
         <button
           onClick={() => setView('teacher_trombi')}
-          className="flex flex-col items-center justify-center gap-2 bg-purple-600/20 border-2 border-purple-500/60 hover:bg-purple-600/30 rounded-xl py-5 transition-all"
+          className="flex flex-col items-center justify-center gap-2.5 rounded-xl2 py-5 transition-all active:scale-[0.98]"
+          style={{ background: 'linear-gradient(145deg, rgba(109,40,217,0.25) 0%, rgba(124,58,237,0.1) 100%)', border: '1px solid rgba(139,92,246,0.25)' }}
         >
-          <Image size={28} className="text-purple-400" />
-          <span className="text-purple-200 font-bold text-sm">Trombinoscope</span>
-          <span className="text-purple-400/70 text-xs text-center">Importer Pronote</span>
+          <div className="w-11 h-11 rounded-xl bg-purple-500/20 flex items-center justify-center">
+            <Image size={22} className="text-purple-400" />
+          </div>
+          <div className="text-center">
+            <div className="text-purple-100 font-bold text-sm">Trombinoscope</div>
+            <div className="text-purple-400/60 text-xs mt-0.5">Importer Pronote</div>
+          </div>
         </button>
       </div>
 
       {data.students.length > 0 && (
         <button
           onClick={() => setMode('rollcall_setup')}
-          className="w-full flex items-center justify-center gap-2.5 bg-emerald-600/20 border-2 border-emerald-500/50 hover:bg-emerald-600/30 rounded-xl py-4 transition-all"
+          className="w-full flex items-center gap-3 rounded-xl2 px-4 py-3.5 text-left transition-all active:scale-[0.99]"
+          style={{ background: 'linear-gradient(135deg, rgba(5,150,105,0.2) 0%, rgba(16,185,129,0.08) 100%)', border: '1px solid rgba(52,211,153,0.2)' }}
         >
-          <UserCheck size={22} className="text-emerald-400" />
-          <div className="text-left">
-            <div className="text-emerald-200 font-bold text-sm">Faire l'appel</div>
-            <div className="text-emerald-400/70 text-xs">Séance du jour · voir les absents</div>
+          <div className="w-10 h-10 rounded-xl bg-emerald-500/20 flex items-center justify-center shrink-0">
+            <UserCheck size={19} className="text-emerald-400" />
           </div>
+          <div className="flex-1">
+            <div className="text-emerald-100 font-bold text-sm">Faire l'appel</div>
+            <div className="text-emerald-400/60 text-xs">Séance du jour · voir les absents</div>
+          </div>
+          <ChevronRight size={16} className="text-emerald-700 shrink-0" />
         </button>
       )}
 
@@ -661,9 +686,9 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
 
       {data.students.length > 4 && (
         <div className="relative">
-          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
-            className="w-full bg-slate-800 border border-slate-700 rounded-lg pl-9 pr-3 py-2 text-white text-sm outline-none focus:border-slate-500"
+            className="w-full bg-slate-800/60 border border-slate-700/60 rounded-xl2 pl-9 pr-3 py-2.5 text-white text-sm outline-none focus:border-purple-500/40 transition-colors"
             value={search}
             onChange={e => setSearch(e.target.value)}
             placeholder="Chercher un élève…"
@@ -671,12 +696,18 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
         </div>
       )}
 
-      {filtered.length === 0 && (
-        <div className="text-center py-10">
-          <Users size={40} className="text-slate-700 mx-auto mb-3" />
-          <p className="text-slate-500 text-sm">Aucun élève pour l'instant.</p>
+      {data.students.length === 0 && (
+        <div className="text-center py-12">
+          <div className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4" style={{ background: 'linear-gradient(135deg, #1e1b4b, #2e1065)' }}>
+            <Users size={26} className="text-purple-500" />
+          </div>
+          <p className="text-slate-400 font-semibold text-sm">Aucun élève pour l'instant</p>
           <p className="text-slate-600 text-xs mt-1">Scannez une séance ou importez un trombinoscope.</p>
         </div>
+      )}
+
+      {filtered.length === 0 && data.students.length > 0 && (
+        <p className="text-center text-slate-500 text-sm py-4">Aucun résultat pour cette recherche.</p>
       )}
 
       <div className="space-y-2">
@@ -688,11 +719,11 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
             <button
               key={student.id}
               onClick={() => { onSelectStudent(student.id); setView('teacher_student'); }}
-              className="w-full flex items-center gap-3 bg-slate-800/80 border border-slate-700/70 hover:border-slate-600 rounded-xl px-4 py-3 text-left transition-all"
+              className="w-full flex items-center gap-3 bg-slate-800/60 border border-slate-700/50 hover:border-slate-600 hover:bg-slate-800/80 rounded-xl2 px-4 py-3 text-left transition-all active:scale-[0.99]"
             >
               {student.photo
                 ? <img src={student.photo} className="w-11 h-11 rounded-full object-cover shrink-0" alt="" />
-                : <div className="w-11 h-11 rounded-full bg-slate-700 flex items-center justify-center text-slate-300 font-bold text-base shrink-0">
+                : <div className="w-11 h-11 rounded-full flex items-center justify-center text-white font-black text-sm shrink-0" style={{ background: 'linear-gradient(135deg, #6d28d9, #8b5cf6)' }}>
                     {student.name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()}
                   </div>
               }
@@ -704,21 +735,21 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
                   {lastBilan?.ressenti && ` · ${RESSENTIS[lastBilan.ressenti]}`}
                 </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   onClick={e => { e.stopPropagation(); onSelectStudent(student.id); setView('teacher_recovery'); }}
-                  className="text-slate-500 hover:text-blue-400 p-1"
+                  className="text-slate-500 hover:text-blue-400 p-1.5 rounded-lg hover:bg-blue-900/20 transition-colors"
                   title="Générer QR de récupération"
                 >
-                  <QrCode size={16} />
+                  <QrCode size={15} />
                 </button>
                 <button
                   onClick={e => { e.stopPropagation(); deleteStudent(student.id); }}
-                  className="text-slate-500 hover:text-red-400 p-1"
+                  className="text-slate-500 hover:text-red-400 p-1.5 rounded-lg hover:bg-red-900/20 transition-colors"
                 >
                   <Trash2 size={15} />
                 </button>
-                <ChevronRight size={16} className="text-slate-600" />
+                <ChevronRight size={15} className="text-slate-600 ml-0.5" />
               </div>
             </button>
           );
@@ -727,7 +758,7 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
 
       <button
         onClick={addStudent}
-        className="w-full flex items-center justify-center gap-2 border border-dashed border-slate-600 hover:border-slate-500 rounded-xl py-3 text-slate-400 hover:text-slate-200 text-sm transition-all"
+        className="w-full flex items-center justify-center gap-2 border border-dashed border-slate-700 hover:border-slate-500 hover:bg-slate-800/30 rounded-xl2 py-3 text-slate-500 hover:text-slate-300 text-sm transition-all"
       >
         <Plus size={16} /> Ajouter un élève manuellement
       </button>

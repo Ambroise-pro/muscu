@@ -12,10 +12,10 @@ function loadTeacherData() {
 const RESSENTIS = ['', '😩', '😕', '😐', '😊', '🤩'];
 const FATIGUE_LABELS = ['', 'Aucune', 'Légère', 'Modérée', 'Forte', 'Épuisé(e)'];
 
-const StatCard = ({ label, value, sub, color = 'text-white' }) => (
-  <div className="bg-slate-800/70 border border-slate-700/60 rounded-xl p-3">
+const StatCard = ({ label, value, sub, color = 'text-blue-400' }) => (
+  <div className="bg-slate-800/60 border border-slate-700/50 rounded-xl2 p-3.5">
     <div className="text-slate-400 text-[11px] font-semibold uppercase tracking-wide mb-1">{label}</div>
-    <div className={`text-xl font-black ${color}`}>{value ?? '—'}</div>
+    <div className={`text-2xl font-black ${color}`}>{value ?? '—'}</div>
     {sub && <div className="text-slate-500 text-[11px] mt-0.5">{sub}</div>}
   </div>
 );
@@ -145,9 +145,9 @@ export const TeacherStudentDetail = ({ studentId, setView, onSelectStudentForRec
         </button>
         <div className="flex items-center gap-3 flex-1 min-w-0">
           {student.photo ? (
-            <img src={student.photo} className="w-12 h-12 rounded-full object-cover shrink-0" alt="" />
+            <img src={student.photo} className="w-14 h-14 rounded-2xl object-cover shrink-0" alt="" />
           ) : (
-            <div className="w-12 h-12 rounded-full bg-slate-700 flex items-center justify-center text-slate-300 font-bold text-lg shrink-0">
+            <div className="w-14 h-14 rounded-2xl flex items-center justify-center text-white font-black text-xl shrink-0" style={{ background: 'linear-gradient(135deg, #6d28d9, #8b5cf6)' }}>
               {student.name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()}
             </div>
           )}
@@ -207,10 +207,10 @@ export const TeacherStudentDetail = ({ studentId, setView, onSelectStudentForRec
           ) : (
             <>
               <div className="grid grid-cols-2 gap-3">
-                <StatCard label="Séances" value={stats.sessionCount} />
-                <StatCard label="Fréquence" value={stats.sessionsPerWeek ? `${stats.sessionsPerWeek}/sem` : '—'} />
-                <StatCard label="Volume total" value={stats.totalVolume > 0 ? `${(stats.totalVolume / 1000).toFixed(1)} t` : '—'} sub="kg × reps cumulés" />
-                <StatCard label="Séries réalisées" value={stats.totalSets} />
+                <StatCard label="Séances" value={stats.sessionCount} color="text-purple-400" />
+                <StatCard label="Fréquence" value={stats.sessionsPerWeek ? `${stats.sessionsPerWeek}/sem` : '—'} color="text-blue-400" />
+                <StatCard label="Volume total" value={stats.totalVolume > 0 ? `${(stats.totalVolume / 1000).toFixed(1)} t` : '—'} sub="kg × reps cumulés" color="text-emerald-400" />
+                <StatCard label="Séries réalisées" value={stats.totalSets} color="text-blue-300" />
               </div>
 
               {(stats.avgRessenti !== null || stats.avgFatigue !== null) && (
