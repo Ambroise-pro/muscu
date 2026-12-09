@@ -77,12 +77,23 @@ async function parsePDF(file, cols, rows, onProgress) {
   const yBands = clusterByCoord(items, i => i.cy, yThresh)
     .sort((a, b) => clusterCenter(a, i => i.cy) - clusterCenter(b, i => i.cy));
 
-  // ── Step 2: keep only bands that span >40% of page width (name rows) ───────
-  //    Single header items or borders won't pass this test
+  // ── Step 2: keep only student name bands ──────────────────────────────────
+  // A student name band must:
+  //   1. Span > 40% of page width (spread across columns)
+  //   2. Have ≥2 items that look like names: letters/hyphens/spaces only, no digits
+  //      → filters out header rows with dates, URLs, version strings, etc.
+  //   3. Those name-like items must form at least 2 distinct x-groups (columns)
+  const isNameLike = s => s.length >= 2 && /^[A-Za-zÀ-ÿ'’\-\s]+$/.test(s.trim());
+
   const nameRowBands = yBands.filter(band => {
     const xs = band.map(i => i.cx);
-    return (Math.max(...xs) - Math.min(...xs)) > W * 0.4 && band.length >= 2;
-  }).slice(0, rows); // at most `rows` name bands
+    if (xs.length < 2) return false;
+    if ((Math.max(...xs) - Math.min(...xs)) <= W * 0.4) return false;
+    const nameLike = band.filter(i => isNameLike(i.str));
+    if (nameLike.length < 2) return false;
+    const xGroups = clusterByCoord(nameLike, i => i.cx, W / cols / 2);
+    return xGroups.length >= 2;
+  }).slice(0, rows);
 
   // ── Step 3: derive cell Y boundaries from name band positions ─────────────
   //    The name text sits at the BOTTOM of each cell.
@@ -110,8 +121,8 @@ async function parsePDF(file, cols, rows, onProgress) {
   const photoH = cellH - nameAreaH;
 
   // ── Step 4: derive cell X boundaries ──────────────────────────────────────
-  //    Use all name band items to find column x-centers
-  const allNameItems = nameRowBands.flat();
+  //    Use name-like items from all student bands to find column x-centers
+  const allNameItems = nameRowBands.flat().filter(i => isNameLike(i.str));
   const xThresh = W / cols / 2;
   const xClusters = clusterByCoord(allNameItems, i => i.cx, xThresh)
     .sort((a, b) => clusterCenter(a, i => i.cx) - clusterCenter(b, i => i.cx))
@@ -143,9 +154,9 @@ async function parsePDF(file, cols, rows, onProgress) {
       const left = colLefts[c] ?? c * colW;
       const width = colW;
 
-      // Find text items in this column+row band
+      // Find name-like text items in this column+row band
       const colItems = band
-        .filter(i => Math.abs(i.cx - cx) < colW * 0.6)
+        .filter(i => Math.abs(i.cx - cx) < colW * 0.6 && isNameLike(i.str))
         .sort((a, b) => a.cy - b.cy);
 
       const name = colItems.map(i => i.str).join(' ').trim();
