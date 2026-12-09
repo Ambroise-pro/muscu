@@ -1,6 +1,8 @@
 import { useState, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Plus, QrCode, Users, Image, ChevronRight, Trash2, Search, GraduationCap, ChevronDown, ChevronLeft, CheckCircle, AlertTriangle, Check, UserCheck, Pencil } from 'lucide-react';
 import { QRScanner } from './QRScanner';
+import { StudentEditForm } from './StudentEditForm';
 import { decodeSession, isValidMuscuQR } from '../../../utils/qrData';
 import { findBestMatch, getRankedMatches } from '../../../utils/fuzzyMatch';
 
@@ -458,6 +460,7 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
   const visibleStudents = data.students.filter(inClass);
   const activeClassObj = classes.find(c => c.id === activeClass);
 
+  const [editingStudent, setEditingStudent] = useState(null);
   const persist = (next) => { setData(next); saveTeacherData(next); };
   const selectClass = (id) => persist({ ...data, activeClassId: id });
   const createClass = () => {
@@ -817,6 +820,14 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 <button
+                  onClick={e => { e.stopPropagation(); setEditingStudent(student); }}
+                  className="text-slate-500 hover:text-purple-300 p-1.5 rounded-lg hover:bg-purple-900/20 transition-colors"
+                  title="Modifier l'élève"
+                  aria-label="Modifier l'élève"
+                >
+                  <Pencil size={15} />
+                </button>
+                <button
                   onClick={e => { e.stopPropagation(); onSelectStudent(student.id); setView('teacher_recovery'); }}
                   className="text-slate-500 hover:text-blue-400 p-1.5 rounded-lg hover:bg-blue-900/20 transition-colors"
                   title="Générer QR de récupération"
@@ -835,6 +846,29 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
           );
         })}
       </div>
+
+      {editingStudent && createPortal(
+        <div
+          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+          onClick={() => setEditingStudent(null)}
+        >
+          <div className="w-full max-w-md" onClick={e => e.stopPropagation()}>
+            <StudentEditForm
+              student={editingStudent}
+              classes={classes}
+              onCancel={() => setEditingStudent(null)}
+              onSave={changes => {
+                persist({
+                  ...data,
+                  students: data.students.map(s => s.id === editingStudent.id ? { ...s, ...changes } : s),
+                });
+                setEditingStudent(null);
+              }}
+            />
+          </div>
+        </div>,
+        document.body
+      )}
 
       <button
         onClick={addStudent}
