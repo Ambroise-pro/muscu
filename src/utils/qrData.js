@@ -78,7 +78,7 @@ export function decodeSession(qrData) {
     if (!qrData.startsWith('MUSCU:1:s:')) return null;
     const b64 = qrData.slice('MUSCU:1:s:'.length);
     const bytes = base64ToUint8(b64);
-    const json = inflate(bytes, { to: 'string' });
+    const json = new TextDecoder().decode(inflate(bytes));
     return JSON.parse(json);
   } catch {
     return null;
@@ -138,7 +138,7 @@ export function tryAssembleChunks(receivedRaw) {
   const b64 = sorted.map(c => c.data).join('');
   try {
     const bytes = base64ToUint8(b64);
-    const json = inflate(bytes, { to: 'string' });
+    const json = new TextDecoder().decode(inflate(bytes));
     return JSON.parse(json);
   } catch {
     return null;
