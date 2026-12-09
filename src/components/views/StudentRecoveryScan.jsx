@@ -1,106 +1,102 @@
 import { useState, useCallback } from 'react';
-import { QrCode, CheckCircle, X } from 'lucide-react';
+import { QrCode, CheckCircle, X, Circle } from 'lucide-react';
 import { QRScanner } from './teacher/QRScanner';
-import { isValidMuscuQR, getChunkProgress, tryAssembleChunks } from '../../utils/qrData';
+import { isValidMuscuQR, decodeSession } from '../../utils/qrData';
+
+const dayKey = (ts) => new Date(ts).toLocaleDateString('sv-SE');
+const dayLabel = (key) =>
+  new Date(key + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: 'short' });
+const seanceDay = (seance) => dayKey(seance.workout?.completedAt || seance.createdAt);
 
 export const StudentRecoveryScan = ({ onRecoveryComplete, onCancel }) => {
   const [scanning, setScanning] = useState(false);
-  const [scannedChunks, setScannedChunks] = useState([]);
-  const [progress, setProgress] = useState({ received: 0, total: 0, transferId: null });
+  const [scanned, setScanned] = useState([]); // [{ seance, profile }]
+  const [expectedDays, setExpectedDays] = useState([]);
   const [error, setError] = useState(null);
-  const [done, setDone] = useState(false);
-  const [recoveredData, setRecoveredData] = useState(null);
 
   const handleQRResult = useCallback((qrData) => {
-    setScanning(false);
+    if (!isValidMuscuQR(qrData) || !qrData.startsWith('MUSCU:1:s:')) {
+      setError("Ce QR code n'est pas un QR de récupération MuscuTracker.");
+      return;
+    }
+    const decoded = decodeSession(qrData);
+    if (!decoded?.seance) {
+      setError('QR code illisible, réessayez.');
+      return;
+    }
     setError(null);
-
-    if (!isValidMuscuQR(qrData)) {
-      setError("Ce QR code ne provient pas de MuscuTracker.");
-      return;
-    }
-
-    if (!qrData.startsWith('MUSCU:1:c:')) {
-      setError("Ce QR code n'est pas un code de récupération. Demandez à votre professeur.");
-      return;
-    }
-
-    setScannedChunks(prev => {
-      const updated = [...prev, qrData];
-      // Remove duplicates by exact QR content
-      const unique = [...new Set(updated)];
-      const prog = getChunkProgress(unique);
-      setProgress(prog);
-
-      const assembled = tryAssembleChunks(unique);
-      if (assembled) {
-        setDone(true);
-        setRecoveredData(assembled);
-      }
-      return unique;
-    });
+    if (decoded.rec?.d?.length) setExpectedDays(decoded.rec.d);
+    setScanned(prev => prev.some(s => s.seance.id === decoded.seance.id)
+      ? prev
+      : [...prev, { seance: decoded.seance, profile: decoded.profile }]);
   }, []);
 
+  const scannedDays = scanned.map(s => seanceDay(s.seance));
+  const pool = [...scannedDays];
+  const missingDays = expectedDays.filter(d => {
+    const idx = pool.indexOf(d);
+    if (idx === -1) return true;
+    pool.splice(idx, 1);
+    return false;
+  });
+  const total = expectedDays.length || scanned.length;
+  const allDone = expectedDays.length > 0 && missingDays.length === 0;
+
   const confirmImport = () => {
-    if (!recoveredData) return;
-    onRecoveryComplete(recoveredData);
+    const sorted = [...scanned].sort((a, b) => seanceDay(b.seance).localeCompare(seanceDay(a.seance)));
+    onRecoveryComplete({ profile: scanned[0].profile, sessions: sorted.map(s => s.seance) });
   };
 
-  const reset = () => {
-    setScannedChunks([]);
-    setProgress({ received: 0, total: 0, transferId: null });
-    setDone(false);
-    setRecoveredData(null);
-    setError(null);
-  };
+  const sessionList = (
+    <div className="space-y-1.5">
+      {[...scanned]
+        .sort((a, b) => seanceDay(a.seance).localeCompare(seanceDay(b.seance)))
+        .map(s => (
+          <div key={s.seance.id} className="flex items-center gap-2 text-sm">
+            <CheckCircle size={15} className="text-emerald-400 shrink-0" />
+            <span className="text-white">Séance du {dayLabel(seanceDay(s.seance))}</span>
+            <span className="text-slate-400 text-xs ml-auto">{s.seance.workout?.items?.length || 0} exercices</span>
+          </div>
+        ))}
+      {missingDays.map((d, i) => (
+        <div key={d + i} className="flex items-center gap-2 text-sm">
+          <Circle size={15} className="text-amber-400 shrink-0" />
+          <span className="text-amber-300">Manque : séance du {dayLabel(d)}</span>
+        </div>
+      ))}
+    </div>
+  );
 
   if (scanning) {
     return (
       <QRScanner
         onResult={handleQRResult}
         onClose={() => setScanning(false)}
-        hint={progress.total > 0
-          ? `QR ${progress.received + 1} sur ${progress.total} — pointez vers le QR suivant`
-          : "Pointez vers le premier QR code de récupération"
+        hint={allDone ? 'Toutes les séances sont scannées' : 'Scannez les QR codes à la suite, sans fermer la caméra'}
+        overlay={
+          <>
+            <div className="absolute top-3 left-3 right-3 flex items-center justify-between pointer-events-none">
+              <div className={`backdrop-blur-sm rounded-2xl px-4 py-2 text-sm font-bold ${allDone ? 'bg-emerald-800/80 text-emerald-200' : 'bg-black/70 text-white'}`}>
+                {allDone ? '✓ Tout est scanné' : <>{scanned.length}{total > scanned.length || expectedDays.length ? ` / ${total}` : ''} scannée{scanned.length > 1 ? 's' : ''}</>}
+              </div>
+              <button
+                onClick={() => setScanning(false)}
+                className="bg-blue-600 hover:bg-blue-500 text-white font-bold px-5 py-2 rounded-2xl text-sm pointer-events-auto"
+              >
+                Terminer
+              </button>
+            </div>
+            {error && (
+              <div className="absolute top-16 left-3 right-3 bg-red-900/80 text-red-200 text-xs rounded-xl px-3 py-2">{error}</div>
+            )}
+            {scanned.length > 0 && (
+              <div className="absolute bottom-3 left-3 right-3 bg-black/75 backdrop-blur-sm rounded-2xl p-3 max-h-40 overflow-y-auto">
+                {sessionList}
+              </div>
+            )}
+          </>
         }
       />
-    );
-  }
-
-  if (done && recoveredData) {
-    const sessCount = recoveredData.sessions?.length || 0;
-    return (
-      <div className="space-y-5 animate-fade-in pb-8">
-        <div className="text-center py-6">
-          <CheckCircle size={56} className="text-emerald-400 mx-auto mb-3" />
-          <h2 className="text-xl font-bold text-white">Récupération réussie !</h2>
-          <p className="text-slate-400 text-sm mt-1">
-            {sessCount} séance{sessCount !== 1 ? 's' : ''} prête{sessCount !== 1 ? 's' : ''} à importer
-            {recoveredData.profile?.name && ` pour ${recoveredData.profile.name}`}.
-          </p>
-        </div>
-
-        <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl px-4 py-3 space-y-1 max-h-48 overflow-y-auto">
-          {(recoveredData.sessions || []).map((s, i) => (
-            <div key={i} className="flex items-center justify-between text-sm py-1 border-b border-slate-700/40 last:border-0">
-              <span className="text-white text-xs">
-                {new Date(s.workout?.completedAt || s.createdAt).toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: 'short' })}
-              </span>
-              <span className="text-slate-400 text-xs">{s.workout?.items?.length || 0} exercices</span>
-            </div>
-          ))}
-        </div>
-
-        <button
-          onClick={confirmImport}
-          className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-4 rounded-xl flex items-center justify-center gap-2"
-        >
-          <CheckCircle size={18} /> Importer dans mon profil
-        </button>
-        <button onClick={reset} className="w-full text-slate-400 hover:text-slate-200 text-sm py-2">
-          Recommencer
-        </button>
-      </div>
     );
   }
 
@@ -109,55 +105,30 @@ export const StudentRecoveryScan = ({ onRecoveryComplete, onCancel }) => {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-xl font-bold text-white">Récupérer mes séances</h2>
-          <p className="text-slate-400 text-sm mt-1">Scannez les QR codes générés par votre professeur.</p>
+          <p className="text-slate-400 text-sm mt-1">Scannez les QR codes affichés par votre professeur.</p>
         </div>
         <button onClick={onCancel} className="text-slate-400 hover:text-white p-1">
           <X size={22} />
         </button>
       </div>
 
-      {/* Progress */}
-      {progress.total > 0 && (
-        <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl px-4 py-4">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-white text-sm font-bold">Progression</span>
-            <span className="text-slate-400 text-sm">{progress.received}/{progress.total}</span>
+      {scanned.length === 0 ? (
+        <div className="bg-slate-800/40 border border-slate-700/40 rounded-xl px-4 py-4 text-sm text-slate-400 space-y-2">
+          <p>Votre professeur affiche un QR code par séance.</p>
+          <p>La caméra reste ouverte : scannez-les tous à la suite, la liste vous montre ceux qui manquent.</p>
+        </div>
+      ) : (
+        <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl px-4 py-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-white text-sm font-bold">Séances scannées</span>
+            <span className="text-slate-400 text-sm">{scanned.length}{expectedDays.length ? `/${expectedDays.length}` : ''}</span>
           </div>
-          <div className="bg-slate-700 rounded-full h-2">
-            <div
-              className="bg-blue-500 rounded-full h-2 transition-all duration-500"
-              style={{ width: `${(progress.received / progress.total) * 100}%` }}
-            />
-          </div>
-          <div className="flex gap-1 mt-3">
-            {Array.from({ length: progress.total }).map((_, i) => (
-              <div
-                key={i}
-                className={`flex-1 h-6 rounded flex items-center justify-center text-[10px] font-bold ${
-                  i < progress.received
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-slate-700 text-slate-500'
-                }`}
-              >
-                {i + 1}
-              </div>
-            ))}
-          </div>
+          {sessionList}
         </div>
       )}
 
       {error && (
-        <div className="bg-red-900/20 border border-red-500/40 rounded-xl px-4 py-3 text-red-300 text-sm">
-          {error}
-        </div>
-      )}
-
-      {/* Instructions */}
-      {progress.total === 0 && (
-        <div className="bg-slate-800/40 border border-slate-700/40 rounded-xl px-4 py-4 text-sm text-slate-400 space-y-2">
-          <p>Votre professeur va afficher une série de QR codes sur son téléphone ou tablette.</p>
-          <p>Scannez-les un par un dans l'ordre. L'application assemblera automatiquement vos séances.</p>
-        </div>
+        <div className="bg-red-900/20 border border-red-500/40 rounded-xl px-4 py-3 text-red-300 text-sm">{error}</div>
       )}
 
       <button
@@ -166,20 +137,22 @@ export const StudentRecoveryScan = ({ onRecoveryComplete, onCancel }) => {
       >
         <QrCode size={36} className="text-blue-400" />
         <span className="text-blue-200 font-bold">
-          {progress.total === 0
-            ? 'Scanner le 1er QR code'
-            : `Scanner le QR n°${progress.received + 1}`
-          }
+          {scanned.length === 0 ? 'Scanner les QR codes' : missingDays.length > 0 ? `Continuer (${missingDays.length} manquante${missingDays.length > 1 ? 's' : ''})` : 'Scanner encore'}
         </span>
-        {progress.total > 0 && (
-          <span className="text-blue-400/70 text-xs">{progress.total - progress.received} restant{progress.total - progress.received > 1 ? 's' : ''}</span>
-        )}
       </button>
 
-      {progress.received > 0 && (
-        <button onClick={reset} className="w-full text-slate-500 hover:text-slate-300 text-xs py-2">
-          Réinitialiser et recommencer
-        </button>
+      {scanned.length > 0 && (
+        <>
+          <button
+            onClick={confirmImport}
+            className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-4 rounded-xl flex items-center justify-center gap-2"
+          >
+            <CheckCircle size={18} /> Importer {scanned.length} séance{scanned.length > 1 ? 's' : ''} dans mon profil
+          </button>
+          <button onClick={() => { setScanned([]); setExpectedDays([]); setError(null); }} className="w-full text-slate-500 hover:text-slate-300 text-xs py-2">
+            Réinitialiser
+          </button>
+        </>
       )}
     </div>
   );

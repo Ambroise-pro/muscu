@@ -54,11 +54,12 @@ function minifySeance(seance) {
   };
 }
 
-export function encodeSession(profile, seance) {
+export function encodeSession(profile, seance, rec) {
   const payload = JSON.stringify({
     v: 1,
     profile: { id: profile.id, name: profile.name },
-    seance: minifySeance(seance)
+    seance: minifySeance(seance),
+    rec
   });
   const compressed = deflate(payload);
   const b64 = uint8ToBase64(compressed);
@@ -67,7 +68,7 @@ export function encodeSession(profile, seance) {
     const stripped = { ...minifySeance(seance) };
     stripped.bilan = undefined;
     stripped.workout = { ...stripped.workout, items: stripped.workout.items.map(i => ({ ...i, machineSettings: undefined })) };
-    const compressed2 = deflate(JSON.stringify({ v: 1, profile: { id: profile.id, name: profile.name }, seance: stripped }));
+    const compressed2 = deflate(JSON.stringify({ v: 1, profile: { id: profile.id, name: profile.name }, seance: stripped, rec }));
     return `MUSCU:1:s:${uint8ToBase64(compressed2)}`;
   }
   return qrData;
