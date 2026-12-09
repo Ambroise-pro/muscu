@@ -63,9 +63,9 @@ function clusterCenter(cluster, getVal) {
 }
 
 async function parsePDF(file, _cols, _rows, onProgress) {
-  const pdfjsLib = await import(‘pdfjs-dist’);
+  const pdfjsLib = await import('pdfjs-dist');
   pdfjsLib.GlobalWorkerOptions.workerSrc =
-    ‘https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs’;
+    'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs';
 
   const buffer = await file.arrayBuffer();
   const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
@@ -73,9 +73,9 @@ async function parsePDF(file, _cols, _rows, onProgress) {
   const viewport = page.getViewport({ scale: 2.0 });
   const W = viewport.width, H = viewport.height;
 
-  const canvas = document.createElement(‘canvas’);
+  const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
-  const ctx = canvas.getContext(‘2d’, { willReadFrequently: true });
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   await page.render({ canvasContext: ctx, viewport }).promise;
   onProgress(30);
 
@@ -113,7 +113,7 @@ async function parsePDF(file, _cols, _rows, onProgress) {
   onProgress(70);
 
   if (!portraitRowBands.length) {
-    throw new Error(‘Aucune photo détectée. Vérifiez que le PDF contient bien les photos des élèves.’);
+    throw new Error('Aucune photo détectée. Vérifiez que le PDF contient bien les photos des élèves.');
   }
 
   // For each portrait row band, detect individual columns
@@ -132,7 +132,7 @@ async function parsePDF(file, _cols, _rows, onProgress) {
   }).filter(row => row.portraits.length > 0);
 
   if (!grid.length) {
-    throw new Error(‘Impossible de détecter les portraits. Essayez en important une image (JPG/PNG).’);
+    throw new Error('Impossible de détecter les portraits. Essayez en important une image (JPG/PNG).');
   }
 
   // Build cells: photo from pixel bounds, name from text items below each portrait
@@ -154,7 +154,7 @@ async function parsePDF(file, _cols, _rows, onProgress) {
         )
         .sort((a, b) => a.cy - b.cy);
 
-      const name = nameItems.map(i => i.str).join(‘ ‘).trim();
+      const name = nameItems.map(i => i.str).join(' ').trim();
       cells.push({
         name,
         photo: cropCanvas(canvas, left, row.top, colW, row.bottom - row.top),

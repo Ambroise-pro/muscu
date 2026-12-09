@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef } from 'react';
-import { Plus, QrCode, Users, Image, ChevronRight, Trash2, Search, GraduationCap, ChevronDown, ChevronLeft, CheckCircle, AlertTriangle } from 'lucide-react';
+import { Plus, QrCode, Users, Image, ChevronRight, Trash2, Search, GraduationCap, ChevronDown, ChevronLeft, CheckCircle, AlertTriangle, Check, UserCheck } from 'lucide-react';
 import { QRScanner } from './QRScanner';
 import { decodeSession, isValidMuscuQR } from '../../../utils/qrData';
 import { findBestMatch, getRankedMatches } from '../../../utils/fuzzyMatch';
@@ -98,9 +98,84 @@ function StudentPicker({ ranked, students, selectedId, onSelect }) {
   );
 }
 
+// ── RollcallSetup ─────────────────────────────────────────────────────────────
+function RollcallSetup({ students, onStart, onCancel }) {
+  const [selected, setSelected] = useState(() => new Set(students.map(s => s.id)));
+
+  const toggle = id => setSelected(prev => {
+    const next = new Set(prev);
+    next.has(id) ? next.delete(id) : next.add(id);
+    return next;
+  });
+
+  const toggleAll = () =>
+    setSelected(prev => prev.size === students.length ? new Set() : new Set(students.map(s => s.id)));
+
+  const today = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+  return (
+    <div className="space-y-4 animate-fade-in pb-8">
+      <div className="flex items-center gap-2">
+        <button onClick={onCancel} className="text-slate-400 hover:text-white">
+          <ChevronLeft size={22} />
+        </button>
+        <div>
+          <h2 className="text-xl font-bold text-white">Appel de la séance</h2>
+          <p className="text-slate-400 text-sm capitalize">{today}</p>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between px-1">
+        <span className="text-slate-300 text-sm">
+          {selected.size} élève{selected.size !== 1 ? 's' : ''} attendu{selected.size !== 1 ? 's' : ''}
+        </span>
+        <button onClick={toggleAll} className="text-blue-400 hover:text-blue-300 text-sm">
+          {selected.size === students.length ? 'Tout désélectionner' : 'Tout sélectionner'}
+        </button>
+      </div>
+
+      <div className="space-y-1.5">
+        {students.map(s => {
+          const on = selected.has(s.id);
+          return (
+            <button
+              key={s.id}
+              onClick={() => toggle(s.id)}
+              className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl border transition-all ${
+                on ? 'bg-blue-900/25 border-blue-500/40' : 'bg-slate-800/30 border-slate-700/30 opacity-50'
+              }`}
+            >
+              {s.photo
+                ? <img src={s.photo} className="w-8 h-8 rounded-full object-cover shrink-0" alt="" />
+                : <div className="w-8 h-8 rounded-full bg-slate-700 flex items-center justify-center text-xs font-bold text-slate-300 shrink-0">
+                    {s.name[0]?.toUpperCase()}
+                  </div>
+              }
+              <span className="text-white text-sm flex-1 text-left truncate">{s.name}</span>
+              <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-all ${
+                on ? 'bg-blue-500 border-blue-500' : 'border-slate-600'
+              }`}>
+                {on && <Check size={11} className="text-white" />}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      <button
+        onClick={() => onStart([...selected])}
+        disabled={selected.size === 0}
+        className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold py-4 rounded-xl flex items-center justify-center gap-2"
+      >
+        <QrCode size={18} /> Démarrer le scan ({selected.size})
+      </button>
+    </div>
+  );
+}
+
 // ── AssignmentView ────────────────────────────────────────────────────────────
 // Post-scan: attribute each scanned session to a student.
-function AssignmentView({ queue, students, onDone, onRescan }) {
+function AssignmentView({ queue, students, onDone, onRescan, rollcallStudentIds = [] }) {
   // selections[i] = studentId | null
   const [selections, setSelections] = useState(() =>
     queue.map(q => (q.best?.score >= 0.85 ? q.best.student.id : null))
@@ -112,6 +187,14 @@ function AssignmentView({ queue, students, onDone, onRescan }) {
   });
 
   const confirmed = selections.filter(Boolean).length;
+
+  // Students in rollcall who didn't appear in queue at all → likely absent
+  const likelyPresentIds = new Set(
+    queue.filter(q => q.best?.score >= 0.6).map(q => q.best.student.id)
+  );
+  const absents = rollcallStudentIds.length > 0
+    ? students.filter(s => rollcallStudentIds.includes(s.id) && !likelyPresentIds.has(s.id))
+    : [];
 
   const select = (idx, studentId) => {
     setSelections(prev => prev.map((s, i) => i === idx ? studentId : s));
@@ -160,6 +243,30 @@ function AssignmentView({ queue, students, onDone, onRescan }) {
           <p className="text-slate-400 text-sm">{queue.length} séance{queue.length !== 1 ? 's' : ''} scannée{queue.length !== 1 ? 's' : ''}</p>
         </div>
       </div>
+
+      {absents.length > 0 && (
+        <div className="bg-red-950/40 border border-red-500/30 rounded-2xl px-4 py-3">
+          <div className="flex items-center gap-2 mb-2">
+            <AlertTriangle size={14} className="text-red-400 shrink-0" />
+            <span className="text-red-300 font-bold text-sm">
+              {absents.length} élève{absents.length !== 1 ? 's' : ''} absent{absents.length !== 1 ? 's' : ''}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {absents.map(s => (
+              <div key={s.id} className="flex items-center gap-1.5 bg-red-900/30 rounded-full pl-1 pr-2.5 py-0.5">
+                {s.photo
+                  ? <img src={s.photo} className="w-5 h-5 rounded-full object-cover" alt="" />
+                  : <div className="w-5 h-5 rounded-full bg-red-800/60 flex items-center justify-center text-[9px] font-bold text-red-300">
+                      {s.name[0]?.toUpperCase()}
+                    </div>
+                }
+                <span className="text-red-200 text-xs font-medium">{s.name}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {queue.map((q, i) => {
         const selectedStudent = selections[i] ? students.find(s => s.id === selections[i]) : null;
@@ -334,8 +441,9 @@ function WorkloadAlerts({ students, onSelectStudent, setView }) {
 // ── TeacherHub ────────────────────────────────────────────────────────────────
 export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
   const [data, setData] = useState(loadTeacherData);
-  const [mode, setMode] = useState('hub'); // 'hub' | 'scan' | 'assign'
-  const [queue, setQueue] = useState([]);  // scanned sessions waiting for assignment
+  const [mode, setMode] = useState('hub'); // 'hub' | 'rollcall_setup' | 'scan' | 'assign'
+  const [queue, setQueue] = useState([]);
+  const [rollcallStudentIds, setRollcallStudentIds] = useState([]); // IDs for appel mode
   const [search, setSearch] = useState('');
 
   const handleQRResult = useCallback((qrData) => {
@@ -360,6 +468,7 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
   const handleAssignDone = (count) => {
     setData(loadTeacherData());
     setQueue([]);
+    setRollcallStudentIds([]);
     setMode('hub');
   };
 
@@ -379,31 +488,102 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
     saveTeacherData(next);
   };
 
+  // ── Rollcall setup mode ────────────────────────────────────────────────────
+  if (mode === 'rollcall_setup') {
+    return (
+      <RollcallSetup
+        students={data.students}
+        onStart={ids => { setRollcallStudentIds(ids); setQueue([]); setMode('scan'); }}
+        onCancel={() => setMode('hub')}
+      />
+    );
+  }
+
   // ── Scan mode ──────────────────────────────────────────────────────────────
   if (mode === 'scan') {
-    const overlay = (
-      <div className="absolute top-4 left-4 right-4 flex items-center justify-between pointer-events-none">
-        <div className="bg-black/70 backdrop-blur-sm rounded-2xl px-4 py-2 pointer-events-none">
-          {queue.length === 0
-            ? <span className="text-slate-300 text-sm">En attente de QR…</span>
-            : <span className="text-emerald-300 font-bold text-sm">
-                {queue.length} séance{queue.length !== 1 ? 's' : ''} scannée{queue.length !== 1 ? 's' : ''}
-              </span>
-          }
+    let overlay;
+
+    if (rollcallStudentIds.length > 0) {
+      // Appel mode: show present/missing in real time
+      const likelyPresentIds = new Set(
+        queue.filter(q => q.best?.score >= 0.6).map(q => q.best.student.id)
+      );
+      const rollcallList = data.students.filter(s => rollcallStudentIds.includes(s.id));
+      const present = rollcallList.filter(s => likelyPresentIds.has(s.id));
+      const missing = rollcallList.filter(s => !likelyPresentIds.has(s.id));
+      const allDone = missing.length === 0 && rollcallList.length > 0;
+
+      overlay = (
+        <>
+          <div className="absolute top-4 left-4 right-4 flex items-center justify-between">
+            <div className={`backdrop-blur-sm rounded-2xl px-4 py-2 ${
+              allDone ? 'bg-emerald-800/80' : 'bg-black/70'
+            }`}>
+              {allDone
+                ? <span className="text-emerald-300 font-bold text-sm">✓ Tous présents !</span>
+                : <span className="text-white font-bold text-sm">
+                    <span className="text-emerald-400">{present.length}</span>
+                    <span className="text-slate-400"> / {rollcallList.length} scannés</span>
+                  </span>
+              }
+            </div>
+            <button
+              onClick={closeScan}
+              className="bg-blue-600 hover:bg-blue-500 text-white font-bold px-5 py-2 rounded-2xl text-sm pointer-events-auto"
+            >
+              Terminer
+            </button>
+          </div>
+
+          {missing.length > 0 && (
+            <div className="absolute bottom-4 left-4 right-4 bg-black/75 backdrop-blur-sm rounded-2xl p-3">
+              <div className="text-slate-400 text-[10px] font-semibold uppercase mb-2">
+                Manquants — {missing.length}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {missing.map(s => (
+                  <div key={s.id} className="flex items-center gap-1 bg-slate-700/70 rounded-full px-2 py-0.5">
+                    {s.photo
+                      ? <img src={s.photo} className="w-4 h-4 rounded-full object-cover" alt="" />
+                      : <div className="w-4 h-4 rounded-full bg-slate-600 flex items-center justify-center text-[8px] font-bold text-slate-300">
+                          {s.name[0]}
+                        </div>
+                    }
+                    <span className="text-white text-xs">{s.name.split(' ')[0]}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
+      );
+    } else {
+      // Normal scan mode overlay
+      overlay = (
+        <div className="absolute top-4 left-4 right-4 flex items-center justify-between pointer-events-none">
+          <div className="bg-black/70 backdrop-blur-sm rounded-2xl px-4 py-2 pointer-events-none">
+            {queue.length === 0
+              ? <span className="text-slate-300 text-sm">En attente de QR…</span>
+              : <span className="text-emerald-300 font-bold text-sm">
+                  {queue.length} séance{queue.length !== 1 ? 's' : ''} scannée{queue.length !== 1 ? 's' : ''}
+                </span>
+            }
+          </div>
+          <button
+            onClick={closeScan}
+            className="bg-blue-600 hover:bg-blue-500 text-white font-bold px-5 py-2 rounded-2xl text-sm pointer-events-auto"
+          >
+            Terminer
+          </button>
         </div>
-        <button
-          onClick={closeScan}
-          className="bg-blue-600 hover:bg-blue-500 text-white font-bold px-5 py-2 rounded-2xl text-sm pointer-events-auto"
-        >
-          Terminer
-        </button>
-      </div>
-    );
+      );
+    }
+
     return (
       <QRScanner
         onResult={handleQRResult}
         onClose={closeScan}
-        hint="QR de fin de séance élève"
+        hint={rollcallStudentIds.length > 0 ? 'Chaque élève présente son QR de fin de séance' : 'QR de fin de séance élève'}
         overlay={overlay}
       />
     );
@@ -417,6 +597,7 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
         students={data.students}
         onDone={handleAssignDone}
         onRescan={() => setMode('scan')}
+        rollcallStudentIds={rollcallStudentIds}
       />
     );
   }
@@ -462,6 +643,19 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
           <span className="text-purple-400/70 text-xs text-center">Importer Pronote</span>
         </button>
       </div>
+
+      {data.students.length > 0 && (
+        <button
+          onClick={() => setMode('rollcall_setup')}
+          className="w-full flex items-center justify-center gap-2.5 bg-emerald-600/20 border-2 border-emerald-500/50 hover:bg-emerald-600/30 rounded-xl py-4 transition-all"
+        >
+          <UserCheck size={22} className="text-emerald-400" />
+          <div className="text-left">
+            <div className="text-emerald-200 font-bold text-sm">Faire l'appel</div>
+            <div className="text-emerald-400/70 text-xs">Séance du jour · voir les absents</div>
+          </div>
+        </button>
+      )}
 
       <WorkloadAlerts students={data.students} onSelectStudent={onSelectStudent} setView={setView} />
 
