@@ -1,6 +1,6 @@
-import { useMemo } from 'react';
-import { ChevronLeft, QrCode, Info } from 'lucide-react';
-import { QRCodeDisplay } from '../../ui/QRCodeDisplay';
+import { useMemo, useState, useEffect } from 'react';
+import { ChevronLeft, QrCode } from 'lucide-react';
+import QRCode from 'qrcode';
 import { encodeSession } from '../../../utils/qrData';
 
 function loadTeacherData() {
@@ -12,11 +12,53 @@ function loadTeacherData() {
 
 const dayKey = (ts) => new Date(ts).toLocaleDateString('sv-SE');
 const dayLabel = (key) =>
-  new Date(key + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: 'short' });
+  new Date(key + 'T12:00:00').toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' });
+
+const LABEL_H = 18;
+const GAP = 8;
+const HEADER_H = 56;
+
+function useViewport() {
+  const read = () => ({ w: window.innerWidth, h: window.innerHeight });
+  const [vp, setVp] = useState(read);
+  useEffect(() => {
+    const on = () => setVp(read());
+    window.addEventListener('resize', on);
+    return () => window.removeEventListener('resize', on);
+  }, []);
+  return vp;
+}
+
+// Pick the column count giving the largest QR so everything fits without scrolling
+function bestLayout(n, w, h) {
+  let best = { cols: 1, size: 0 };
+  for (let cols = 1; cols <= n; cols++) {
+    const rows = Math.ceil(n / cols);
+    const size = Math.floor(Math.min(
+      (w - GAP * (cols - 1)) / cols,
+      (h - GAP * (rows - 1)) / rows - LABEL_H
+    ));
+    if (size > best.size) best = { cols, size };
+  }
+  return best;
+}
+
+const QRImage = ({ data, size }) => {
+  const [url, setUrl] = useState(null);
+  useEffect(() => {
+    QRCode.toDataURL(data, { width: 700, margin: 2, errorCorrectionLevel: 'L' }).then(setUrl).catch(() => setUrl(null));
+  }, [data]);
+  return (
+    <div className="bg-white rounded-lg overflow-hidden" style={{ width: size, height: size }}>
+      {url && <img src={url} alt="" style={{ width: size, height: size, imageRendering: 'crisp-edges' }} />}
+    </div>
+  );
+};
 
 export const RecoveryQR = ({ studentId, setView }) => {
   const data = loadTeacherData();
   const student = data.students.find(s => s.id === studentId);
+  const vp = useViewport();
 
   const items = useMemo(() => {
     if (!student) return [];
@@ -26,11 +68,10 @@ export const RecoveryQR = ({ studentId, setView }) => {
       .sort((a, b) => a.day.localeCompare(b.day));
     const days = entries.map(e => e.day);
     const profile = { id: student.id, name: student.name };
-    return entries.map((e, i) => ({
-      day: e.day,
-      qr: encodeSession(profile, e.seance, { i, d: days }),
-    }));
+    return entries.map((e, i) => ({ day: e.day, qr: encodeSession(profile, e.seance, { i, d: days }) }));
   }, [studentId]);
+
+  const back = () => setView('teacher_student');
 
   if (!student) {
     return (
@@ -44,7 +85,7 @@ export const RecoveryQR = ({ studentId, setView }) => {
   if (items.length === 0) {
     return (
       <div className="space-y-4 animate-fade-in">
-        <button onClick={() => setView('teacher_student')} className="text-slate-400 text-sm flex items-center gap-1">
+        <button onClick={back} className="text-slate-400 text-sm flex items-center gap-1">
           <ChevronLeft size={16} /> Retour
         </button>
         <div className="text-center py-10">
@@ -55,40 +96,32 @@ export const RecoveryQR = ({ studentId, setView }) => {
     );
   }
 
+  const pad = 12;
+  const { cols, size } = bestLayout(items.length, vp.w - pad * 2, vp.h - HEADER_H - pad * 2);
+
   return (
-    <div className="space-y-5 animate-fade-in pb-8">
-      <div className="flex items-center gap-2">
-        <button onClick={() => setView('teacher_student')} className="text-slate-400 hover:text-white">
-          <ChevronLeft size={22} />
+    <div className="fixed inset-0 z-40 bg-slate-950 flex flex-col overflow-hidden">
+      <div className="flex items-center gap-2 px-3 shrink-0" style={{ height: HEADER_H }}>
+        <button onClick={back} className="text-slate-300 hover:text-white p-1" aria-label="Retour">
+          <ChevronLeft size={24} />
         </button>
-        <div>
-          <h2 className="text-xl font-bold text-white">QR de récupération</h2>
-          <p className="text-slate-400 text-sm">{student.name} · {items.length} séance{items.length > 1 ? 's' : ''}</p>
+        <div className="min-w-0">
+          <div className="text-white font-bold text-sm truncate">{student.name}</div>
+          <div className="text-slate-400 text-xs">{items.length} QR · à scanner dans « Récupérer séances »</div>
         </div>
       </div>
-
-      <div className="bg-blue-900/20 border border-blue-500/40 rounded-xl px-4 py-3 flex gap-3">
-        <Info size={18} className="text-blue-400 shrink-0 mt-0.5" />
-        <div className="text-blue-200 text-xs leading-relaxed">
-          Un QR code par séance. L'élève ouvre <em>Récupérer séances</em> et scanne les {items.length} QR codes à la suite :
-          la liste des séances manquantes s'affiche dans son appli.
+      <div className="flex-1 flex items-center justify-center" style={{ padding: pad }}>
+        <div className="grid justify-center" style={{ gridTemplateColumns: `repeat(${cols}, ${size}px)`, gap: GAP }}>
+          {items.map((it, i) => (
+            <div key={i} className="flex flex-col items-center">
+              <QRImage data={it.qr} size={size} />
+              <div className="text-slate-300 text-[11px] font-semibold" style={{ height: LABEL_H, lineHeight: `${LABEL_H}px` }}>
+                {i + 1}. Séance du {dayLabel(it.day)}
+              </div>
+            </div>
+          ))}
         </div>
       </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {items.map((it, i) => (
-          <div key={i} className="flex justify-center">
-            <QRCodeDisplay data={it.qr} size={340} label={`Séance du ${dayLabel(it.day)} (${i + 1}/${items.length})`} />
-          </div>
-        ))}
-      </div>
-
-      <button
-        onClick={() => setView('teacher_student')}
-        className="w-full bg-slate-700 hover:bg-slate-600 text-white font-bold py-4 rounded-xl text-sm"
-      >
-        Terminé
-      </button>
     </div>
   );
 };
