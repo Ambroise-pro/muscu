@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Edit2, GraduationCap, Plus, Trash2, Upload, User } from 'lucide-react';
+import { ChevronRight, Edit2, GraduationCap, Plus, Trash2, Upload, User } from 'lucide-react';
 import { Card } from '../ui/Card';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 
@@ -33,8 +33,8 @@ export const ProfileSelect = ({ profiles = [], onSelect, onCreate, onRename, onD
   return (
     <div className="space-y-6 animate-fade-in pt-6">
       <div className="text-center space-y-1">
-        <div className="bg-accent/15 text-accent w-14 h-14 rounded-2xl flex items-center justify-center mx-auto mb-2">
-          <User size={26} />
+        <div className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-3 shadow-lg" style={{ background: 'linear-gradient(135deg, #2563eb, #0ea5e9)' }}>
+          <User size={28} className="text-white" />
         </div>
         <h1 className="text-2xl font-black text-white">Qui es-tu ?</h1>
         <p className="text-slate-400 text-sm">Choisis ton profil pour retrouver tes séances.</p>
@@ -61,26 +61,29 @@ export const ProfileSelect = ({ profiles = [], onSelect, onCreate, onRename, onD
               </div>
             ) : (
               <div className="flex items-center gap-3">
-                <button onClick={() => onSelect(profile.id)} className="flex-1 flex items-center gap-3 text-left">
-                  <span className="bg-accent/15 text-accent w-10 h-10 rounded-full flex items-center justify-center font-bold uppercase shrink-0">
+                <button onClick={() => onSelect(profile.id)} className="flex-1 flex items-center gap-3 text-left min-w-0">
+                  <span className="w-11 h-11 rounded-xl flex items-center justify-center font-black text-lg uppercase shrink-0 text-white" style={{ background: 'linear-gradient(135deg, #2563eb, #0ea5e9)' }}>
                     {profile.name.charAt(0)}
                   </span>
-                  <span className="font-bold text-white">{profile.name}</span>
+                  <span className="font-bold text-white flex-1 truncate">{profile.name}</span>
+                  <ChevronRight size={16} className="text-slate-600 shrink-0" />
                 </button>
-                <button
-                  onClick={() => startRename(profile)}
-                  className="text-slate-500 hover:text-white p-1"
-                  aria-label={`Renommer ${profile.name}`}
-                >
-                  <Edit2 size={16} />
-                </button>
-                <button
-                  onClick={() => setPendingDeleteId(profile.id)}
-                  className="text-slate-500 hover:text-red-400 p-1"
-                  aria-label={`Supprimer ${profile.name}`}
-                >
-                  <Trash2 size={16} />
-                </button>
+                <div className="flex items-center gap-0.5 pl-1 border-l border-slate-700/60 ml-1">
+                  <button
+                    onClick={() => startRename(profile)}
+                    className="text-slate-500 hover:text-slate-300 p-2 rounded-lg hover:bg-slate-700/50 transition-colors"
+                    aria-label={`Renommer ${profile.name}`}
+                  >
+                    <Edit2 size={15} />
+                  </button>
+                  <button
+                    onClick={() => setPendingDeleteId(profile.id)}
+                    className="text-slate-500 hover:text-red-400 p-2 rounded-lg hover:bg-red-900/20 transition-colors"
+                    aria-label={`Supprimer ${profile.name}`}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
               </div>
             )}
           </Card>
@@ -133,12 +136,13 @@ export const ProfileSelect = ({ profiles = [], onSelect, onCreate, onRename, onD
       )}
 
       {onTeacherMode && (
-        <div className="text-center pt-1">
+        <div className="pt-2">
           <button
             onClick={onTeacherMode}
-            className="inline-flex items-center gap-1.5 text-blue-400/70 hover:text-blue-300 text-sm font-semibold"
+            className="w-full flex items-center justify-center gap-2 bg-slate-800/40 border border-slate-700/40 hover:border-blue-500/40 hover:bg-slate-800/60 rounded-xl2 py-3 text-blue-400/80 hover:text-blue-300 text-sm font-semibold transition-colors"
           >
-            <GraduationCap size={14} /> Mode Enseignant
+            <GraduationCap size={16} />
+            Espace enseignant
           </button>
         </div>
       )}

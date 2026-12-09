@@ -518,8 +518,8 @@ export default function App() {
             className="flex items-center gap-2 text-left"
             aria-label="Retour au menu principal"
           >
-            <span className="bg-accent/15 text-accent w-8 h-8 rounded-lg flex items-center justify-center">
-              <Dumbbell size={18} />
+            <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style={{ background: 'linear-gradient(135deg, #2563eb, #0ea5e9)' }}>
+              <Dumbbell size={16} className="text-white" />
             </span>
             <span className="font-black text-white tracking-tight">MuscuTracker</span>
           </button>
@@ -527,31 +527,33 @@ export default function App() {
             <div className="flex items-center gap-2">
               <button
                 onClick={switchProfile}
-                className="flex items-center gap-1.5 bg-slate-800 border border-slate-700 hover:bg-slate-700 rounded-full pl-1.5 pr-3 h-9 text-slate-200 text-xs font-bold shrink-0"
+                className="flex items-center gap-1.5 bg-slate-800/80 border border-slate-700/80 hover:border-slate-600 hover:bg-slate-700/80 rounded-full pl-2 pr-3.5 h-9 text-slate-200 text-xs font-bold shrink-0 transition-colors"
                 aria-label="Changer de profil"
               >
-                <span className="bg-accent/20 text-accent w-6 h-6 rounded-full flex items-center justify-center">
-                  <User size={12} />
+                <span className="bg-blue-600/30 text-blue-300 w-6 h-6 rounded-full flex items-center justify-center font-black text-[11px]">
+                  {activeProfile?.name?.charAt(0)?.toUpperCase()}
                 </span>
-                {activeProfile?.name}
+                <span className="ml-1">{activeProfile?.name}</span>
               </button>
-              <button
-                onClick={() => setShowSafetyPopup(true)}
-                className="bg-amber-700/20 hover:bg-amber-700/30 border border-amber-600/50 w-9 h-9 rounded-full text-amber-300 flex items-center justify-center shrink-0"
-                aria-label="Voir l'apparté sécurité"
-              >
-                <Shield size={16} />
-              </button>
-              <button
-                onClick={() => setShowGroupsPopup(true)}
-                disabled={!safetyAccepted}
-                className={`bg-slate-800 border border-slate-700 w-9 h-9 rounded-full text-accent flex items-center justify-center shrink-0 ${
-                  safetyAccepted ? "hover:bg-slate-700" : "opacity-40 cursor-not-allowed"
-                }`}
-                aria-label="Voir les groupes musculaires"
-              >
-                <PersonStanding size={16} />
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => setShowSafetyPopup(true)}
+                  className="bg-amber-700/15 hover:bg-amber-700/25 border border-amber-600/40 w-9 h-9 rounded-full text-amber-400 flex items-center justify-center shrink-0 transition-colors"
+                  aria-label="Voir l'apparté sécurité"
+                >
+                  <Shield size={15} />
+                </button>
+                <button
+                  onClick={() => setShowGroupsPopup(true)}
+                  disabled={!safetyAccepted}
+                  className={`bg-slate-800/80 border border-slate-700/80 w-9 h-9 rounded-full text-slate-400 flex items-center justify-center shrink-0 transition-colors ${
+                    safetyAccepted ? 'hover:bg-slate-700/80 hover:text-slate-300' : 'opacity-40 cursor-not-allowed'
+                  }`}
+                  aria-label="Voir les groupes musculaires"
+                >
+                  <PersonStanding size={15} />
+                </button>
+              </div>
             </div>
           )}
         </header>
@@ -773,7 +775,8 @@ export default function App() {
 
         {/* Toast Notification */}
         {toast && (
-          <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-accent text-white px-6 py-3 rounded-full shadow-pop z-50 animate-bounce-in font-medium text-sm whitespace-nowrap">
+          <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-800 border border-slate-700 text-white px-5 py-2.5 rounded-2xl shadow-pop z-50 animate-slide-up font-medium text-sm whitespace-nowrap flex items-center gap-2">
+            <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" />
             {toast}
           </div>
         )}
@@ -803,8 +806,8 @@ export default function App() {
       <style>{`
         @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
         .animate-fade-in { animation: fadeIn 0.3s ease-out forwards; }
-        @keyframes bounceIn { 0% { transform: translate(-50%, 20px); opacity: 0; } 50% { transform: translate(-50%, -5px); opacity: 1; } 100% { transform: translate(-50%, 0); } }
-        .animate-bounce-in { animation: bounceIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+        @keyframes slideUp { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+        .animate-slide-up { animation: slideUp 0.2s ease-out forwards; }
       `}</style>
     </div>
   );
