@@ -68,7 +68,7 @@ async function parsePDF(file, _cols, _rows, onProgress) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
   const buffer = await file.arrayBuffer();
-  const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+  const pdf = await pdfjsLib.getDocument({ data: buffer, enableScripting: false }).promise;
   const page = await pdf.getPage(1);
   const viewport = page.getViewport({ scale: 2.0 });
   const W = viewport.width, H = viewport.height;
