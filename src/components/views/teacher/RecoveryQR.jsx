@@ -1,5 +1,5 @@
 import { useMemo, useState, useEffect } from 'react';
-import { ChevronLeft, QrCode } from 'lucide-react';
+import { ChevronLeft, ChevronRight, QrCode, LayoutGrid, Square } from 'lucide-react';
 import QRCode from 'qrcode';
 import { encodeSession } from '../../../utils/qrData';
 
@@ -59,6 +59,16 @@ export const RecoveryQR = ({ studentId, setView }) => {
   const data = loadTeacherData();
   const student = data.students.find(s => s.id === studentId);
   const vp = useViewport();
+  const [single, setSingle] = useState(() => {
+    try { return localStorage.getItem('muscu_recovery_single') === '1'; } catch { return false; }
+  });
+  const [current, setCurrent] = useState(0);
+  const toggleMode = () => {
+    setSingle(v => {
+      try { localStorage.setItem('muscu_recovery_single', v ? '0' : '1'); } catch { /* ignore */ }
+      return !v;
+    });
+  };
 
   const items = useMemo(() => {
     if (!student) return [];
@@ -97,7 +107,10 @@ export const RecoveryQR = ({ studentId, setView }) => {
   }
 
   const pad = 12;
-  const { cols, size } = bestLayout(items.length, vp.w - pad * 2, vp.h - HEADER_H - pad * 2);
+  const NAV_H = 64;
+  const grid = bestLayout(items.length, vp.w - pad * 2, vp.h - HEADER_H - pad * 2);
+  const oneSize = Math.floor(Math.min(vp.w - pad * 2, vp.h - HEADER_H - NAV_H - pad * 2 - LABEL_H));
+  const cur = Math.min(current, items.length - 1);
 
   return (
     <div className="fixed inset-0 z-40 bg-slate-950 flex flex-col overflow-hidden">
@@ -105,23 +118,59 @@ export const RecoveryQR = ({ studentId, setView }) => {
         <button onClick={back} className="text-slate-300 hover:text-white p-1" aria-label="Retour">
           <ChevronLeft size={24} />
         </button>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="text-white font-bold text-sm truncate">{student.name}</div>
           <div className="text-slate-400 text-xs">{items.length} QR · à scanner dans « Récupérer séances »</div>
         </div>
+        {items.length > 1 && (
+          <button
+            onClick={toggleMode}
+            className="shrink-0 flex items-center gap-1.5 bg-slate-800 border border-slate-700 hover:border-slate-500 text-slate-200 text-xs font-semibold rounded-full px-3 py-1.5"
+          >
+            {single ? <><LayoutGrid size={13} /> Tous</> : <><Square size={13} /> Un par un</>}
+          </button>
+        )}
       </div>
-      <div className="flex-1 flex items-center justify-center" style={{ padding: pad }}>
-        <div className="grid justify-center" style={{ gridTemplateColumns: `repeat(${cols}, ${size}px)`, gap: GAP }}>
-          {items.map((it, i) => (
-            <div key={i} className="flex flex-col items-center">
-              <QRImage data={it.qr} size={size} />
-              <div className="text-slate-300 text-[11px] font-semibold" style={{ height: LABEL_H, lineHeight: `${LABEL_H}px` }}>
-                {i + 1}. Séance du {dayLabel(it.day)}
-              </div>
+
+      {single && items.length > 1 ? (
+        <>
+          <div className="flex-1 flex flex-col items-center justify-center" style={{ padding: pad }}>
+            <QRImage data={items[cur].qr} size={oneSize} />
+            <div className="text-slate-200 text-sm font-semibold mt-1" style={{ height: LABEL_H + 4 }}>
+              {cur + 1}/{items.length} · Séance du {dayLabel(items[cur].day)}
             </div>
-          ))}
+          </div>
+          <div className="flex gap-3 shrink-0" style={{ height: NAV_H, padding: `0 ${pad}px ${pad}px` }}>
+            <button
+              onClick={() => setCurrent(Math.max(0, cur - 1))}
+              disabled={cur === 0}
+              className="flex-1 flex items-center justify-center gap-1 rounded-xl font-bold text-sm border border-slate-600 text-slate-200 disabled:opacity-30"
+            >
+              <ChevronLeft size={18} /> Précédent
+            </button>
+            <button
+              onClick={() => setCurrent(Math.min(items.length - 1, cur + 1))}
+              disabled={cur === items.length - 1}
+              className="flex-1 flex items-center justify-center gap-1 rounded-xl font-bold text-sm bg-blue-600 text-white disabled:opacity-30"
+            >
+              Suivant <ChevronRight size={18} />
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="flex-1 flex items-center justify-center" style={{ padding: pad }}>
+          <div className="grid justify-center" style={{ gridTemplateColumns: `repeat(${grid.cols}, ${grid.size}px)`, gap: GAP }}>
+            {items.map((it, i) => (
+              <div key={i} className="flex flex-col items-center">
+                <QRImage data={it.qr} size={grid.size} />
+                <div className="text-slate-300 text-[11px] font-semibold" style={{ height: LABEL_H, lineHeight: `${LABEL_H}px` }}>
+                  {i + 1}. Séance du {dayLabel(it.day)}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };
