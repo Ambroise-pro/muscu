@@ -12,7 +12,7 @@ export const QRCodeDisplay = ({ data, size = 280, label = null }) => {
     QRCode.toDataURL(data, {
       width: size,
       margin: 2,
-      errorCorrectionLevel: 'L',
+      errorCorrectionLevel: 'M',
       color: { dark: '#000000', light: '#ffffff' }
     })
       .then(url => setDataUrl(url))
