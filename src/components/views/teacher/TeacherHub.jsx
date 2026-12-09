@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef } from 'react';
-import { Plus, QrCode, Users, Image, ChevronRight, Trash2, Search, GraduationCap, ChevronDown, ChevronLeft, CheckCircle } from 'lucide-react';
+import { Plus, QrCode, Users, Image, ChevronRight, Trash2, Search, GraduationCap, ChevronDown, ChevronLeft, CheckCircle, AlertTriangle } from 'lucide-react';
 import { QRScanner } from './QRScanner';
 import { decodeSession, isValidMuscuQR } from '../../../utils/qrData';
 import { findBestMatch, getRankedMatches } from '../../../utils/fuzzyMatch';
@@ -242,6 +242,95 @@ function AssignmentView({ queue, students, onDone, onRescan }) {
   );
 }
 
+// ── WorkloadAlerts ────────────────────────────────────────────────────────────
+// Flags students significantly below class average on key workload metrics.
+function WorkloadAlerts({ students, onSelectStudent, setView }) {
+  const [collapsed, setCollapsed] = useState(false);
+  if (students.length < 3) return null;
+
+  const stats = students.map(s => {
+    const sessions = s.sessions || [];
+    const sessionCount = sessions.length;
+    const rmCount = sessions.reduce((sum, sess) => sum + (sess.seance?.rmCalcs?.length || 0), 0);
+    const seriesDone = sessions.reduce((sum, sess) =>
+      sum + (sess.seance?.workout?.items || []).reduce((s2, item) => s2 + (item.done || 0), 0), 0);
+    return { student: s, sessionCount, rmCount, seriesDone };
+  });
+
+  const active = stats.filter(s => s.sessionCount > 0);
+  if (active.length < 2) return null;
+
+  const avg = arr => arr.reduce((a, v) => a + v, 0) / arr.length;
+  const avgSessions = avg(active.map(s => s.sessionCount));
+  const avgRM = avg(active.map(s => s.rmCount));
+  const avgSeries = avg(active.map(s => s.seriesDone));
+
+  const THRESHOLD = 0.6;
+
+  const flagged = active
+    .map(x => {
+      const reasons = [];
+      if (avgSessions >= 1.5 && x.sessionCount < avgSessions * THRESHOLD)
+        reasons.push({ label: `${x.sessionCount} séance${x.sessionCount !== 1 ? 's' : ''}`, avg: `moy. ${avgSessions.toFixed(1)}` });
+      if (avgRM >= 1.5 && x.rmCount < avgRM * THRESHOLD)
+        reasons.push({ label: `${x.rmCount} calcul${x.rmCount !== 1 ? 's' : ''} 1RM`, avg: `moy. ${avgRM.toFixed(1)}` });
+      if (avgSeries >= 3 && x.seriesDone < avgSeries * THRESHOLD)
+        reasons.push({ label: `${x.seriesDone} série${x.seriesDone !== 1 ? 's' : ''}`, avg: `moy. ${avgSeries.toFixed(1)}` });
+      return { ...x, reasons };
+    })
+    .filter(x => x.reasons.length > 0);
+
+  if (!flagged.length) return null;
+
+  return (
+    <div className="bg-amber-950/40 border border-amber-500/40 rounded-2xl overflow-hidden">
+      <button
+        onClick={() => setCollapsed(c => !c)}
+        className="w-full flex items-center gap-2 px-4 py-3 text-left"
+      >
+        <AlertTriangle size={15} className="text-amber-400 shrink-0" />
+        <span className="text-amber-300 font-bold text-sm flex-1">
+          {flagged.length} élève{flagged.length !== 1 ? 's' : ''} en retard de charge
+        </span>
+        <span className="text-amber-500/60 text-xs">
+          {active.length} élèves actifs
+        </span>
+        <ChevronDown size={13} className={`text-amber-500 transition-transform ${collapsed ? '-rotate-90' : ''}`} />
+      </button>
+
+      {!collapsed && (
+        <div className="border-t border-amber-500/20 px-4 pb-3 pt-2 space-y-2">
+          {flagged.map(({ student, reasons }) => (
+            <button
+              key={student.id}
+              onClick={() => { onSelectStudent(student.id); setView('teacher_student'); }}
+              className="w-full flex items-center gap-2.5 py-1 text-left"
+            >
+              {student.photo
+                ? <img src={student.photo} className="w-8 h-8 rounded-full object-cover shrink-0" alt="" />
+                : <div className="w-8 h-8 rounded-full bg-amber-800/50 flex items-center justify-center text-xs font-bold text-amber-300 shrink-0">
+                    {student.name[0]?.toUpperCase()}
+                  </div>
+              }
+              <div className="flex-1 min-w-0">
+                <div className="text-white text-sm font-semibold truncate">{student.name}</div>
+                <div className="flex flex-wrap gap-x-2 gap-y-0">
+                  {reasons.map((r, i) => (
+                    <span key={i} className="text-amber-400 text-xs">
+                      {r.label} <span className="text-amber-600">({r.avg})</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <ChevronRight size={14} className="text-amber-600 shrink-0" />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── TeacherHub ────────────────────────────────────────────────────────────────
 export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
   const [data, setData] = useState(loadTeacherData);
@@ -373,6 +462,8 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
           <span className="text-purple-400/70 text-xs text-center">Importer Pronote</span>
         </button>
       </div>
+
+      <WorkloadAlerts students={data.students} onSelectStudent={onSelectStudent} setView={setView} />
 
       {data.students.length > 4 && (
         <div className="relative">
