@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import { ChevronLeft, Image, Loader2, Check, X, Edit3, Save } from 'lucide-react';
+import { ChevronLeft, Image, Loader2, Check, X, Edit3, Save, FileText } from 'lucide-react';
 
 function loadTeacherData() {
   try {
@@ -16,41 +16,112 @@ function generateId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2);
 }
 
-function cropCell(image, x, y, cellW, cellH) {
-  const canvas = document.createElement('canvas');
-  canvas.width = cellW;
-  canvas.height = cellH;
-  const ctx = canvas.getContext('2d');
-  ctx.drawImage(image, x, y, cellW, cellH, 0, 0, cellW, cellH);
-  return canvas;
-}
-
-function cropPhoto(image, x, y, cellW, cellH) {
+function cropPhotoFromCanvas(canvas, x, y, cellW, cellH) {
   const photoH = Math.round(cellH * 0.72);
-  const canvas = document.createElement('canvas');
-  canvas.width = cellW;
-  canvas.height = photoH;
-  const ctx = canvas.getContext('2d');
-  ctx.drawImage(image, x, y, cellW, photoH, 0, 0, cellW, photoH);
-  return canvas.toDataURL('image/jpeg', 0.7);
+  const out = document.createElement('canvas');
+  out.width = cellW;
+  out.height = photoH;
+  out.getContext('2d').drawImage(canvas, x, y, cellW, photoH, 0, 0, cellW, photoH);
+  return out.toDataURL('image/jpeg', 0.7);
 }
 
-async function ocrCells(canvases, onProgress) {
-  // Lazy-load Tesseract.js
+async function parsePDF(file, cols, rows, onProgress) {
+  const pdfjsLib = await import('pdfjs-dist');
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs';
+
+  const buffer = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+  const page = await pdf.getPage(1);
+  const viewport = page.getViewport({ scale: 2.0 });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = viewport.width;
+  canvas.height = viewport.height;
+  await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+  onProgress(40);
+
+  const textContent = await page.getTextContent();
+  onProgress(70);
+
+  const cellW = viewport.width / cols;
+  const cellH = viewport.height / rows;
+
+  const cells = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cellX = c * cellW;
+      const cellY = r * cellH;
+
+      // Convert each text item from PDF space to canvas space and filter to this cell
+      const inCell = textContent.items
+        .filter(item => {
+          const [cx, cy] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
+          return cx >= cellX && cx < cellX + cellW && cy >= cellY && cy < cellY + cellH;
+        })
+        .sort((a, b) => {
+          // Sort bottom-to-top within cell (names are at bottom, highest canvas y)
+          const [, ay] = viewport.convertToViewportPoint(a.transform[4], a.transform[5]);
+          const [, by] = viewport.convertToViewportPoint(b.transform[4], b.transform[5]);
+          return by - ay;
+        })
+        .map(item => item.str.trim())
+        .filter(s => s.length > 1);
+
+      // Pronote format: "NOM Prénom" — take bottom-most text items
+      const name = inCell.slice(0, 3).join(' ').trim();
+
+      cells.push({
+        name,
+        photo: cropPhotoFromCanvas(canvas, cellX, cellY, cellW, cellH),
+        skip: !name
+      });
+    }
+  }
+
+  onProgress(100);
+  return cells;
+}
+
+function cropCellCanvas(img, x, y, w, h) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  c.getContext('2d').drawImage(img, x, y, w, h, 0, 0, w, h);
+  return c;
+}
+
+async function parseImage(imgEl, cols, rows, onProgress) {
   const { createWorker } = await import('tesseract.js');
+  const cellW = Math.floor(imgEl.naturalWidth / cols);
+  const cellH = Math.floor(imgEl.naturalHeight / rows);
+  const nameCanvases = [];
+  const photos = [];
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const x = c * cellW;
+      const y = r * cellH;
+      const nameY = y + Math.round(cellH * 0.72);
+      nameCanvases.push(cropCellCanvas(imgEl, x, nameY, cellW, cellH - Math.round(cellH * 0.72)));
+      photos.push(cropPhotoFromCanvas(imgEl, x, y, cellW, cellH));
+    }
+  }
+
   let worker;
   try {
     worker = await createWorker('fra');
     await worker.setParameters({
-      tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÀÂÄÇÈÉÊËÎÏÔÙÛÜàâäçèéêëîïôùûüÿœæŒÆ- '
+      tessedit_char_whitelist:
+        'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÀÂÄÇÈÉÊËÎÏÔÙÛÜàâäçèéêëîïôùûüÿœæŒÆ- '
     });
-    const results = [];
-    for (let i = 0; i < canvases.length; i++) {
-      onProgress(i, canvases.length);
-      const { data: { text } } = await worker.recognize(canvases[i]);
-      results.push(text.trim().replace(/\n+/g, ' ').replace(/\s+/g, ' ').trim());
+    const cells = [];
+    for (let i = 0; i < nameCanvases.length; i++) {
+      onProgress(Math.round((i / nameCanvases.length) * 100));
+      const { data: { text } } = await worker.recognize(nameCanvases[i]);
+      const name = text.trim().replace(/\n+/g, ' ').replace(/\s+/g, ' ').trim();
+      cells.push({ name, photo: photos[i], skip: !name });
     }
-    return results;
+    return cells;
   } finally {
     if (worker) await worker.terminate().catch(() => {});
   }
@@ -58,85 +129,66 @@ async function ocrCells(canvases, onProgress) {
 
 export const Trombinoscope = ({ setView }) => {
   const fileRef = useRef(null);
-  const [imgSrc, setImgSrc] = useState(null);
+  const [file, setFile] = useState(null);
+  const [preview, setPreview] = useState(null);
   const [imgEl, setImgEl] = useState(null);
+  const [isPDF, setIsPDF] = useState(false);
   const [rows, setRows] = useState(5);
-  const [cols, setCols] = useState(4);
+  const [cols, setCols] = useState(5);
   const [cells, setCells] = useState([]);
   const [analyzing, setAnalyzing] = useState(false);
   const [analyzeProgress, setAnalyzeProgress] = useState(0);
   const [analyzed, setAnalyzed] = useState(false);
   const [editingIdx, setEditingIdx] = useState(null);
   const [editVal, setEditVal] = useState('');
+  const [error, setError] = useState(null);
 
   const handleFileChange = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const src = ev.target.result;
-      setImgSrc(src);
-      setCells([]);
-      setAnalyzed(false);
-      const img = new window.Image();
-      img.onload = () => setImgEl(img);
-      img.src = src;
-    };
-    reader.readAsDataURL(file);
+    const f = e.target.files?.[0];
+    if (!f) return;
+    setFile(f);
+    setCells([]);
+    setAnalyzed(false);
+    setError(null);
+    const pdf = f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf');
+    setIsPDF(pdf);
+    if (pdf) {
+      setPreview(null);
+      setImgEl(null);
+      setCols(5);
+      setRows(5);
+    } else {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        setPreview(ev.target.result);
+        const img = new window.Image();
+        img.onload = () => setImgEl(img);
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(f);
+    }
   };
 
   const analyze = async () => {
-    if (!imgEl) return;
+    if (!file) return;
     setAnalyzing(true);
     setAnalyzeProgress(0);
     setCells([]);
     setAnalyzed(false);
+    setError(null);
 
     try {
-      const cellW = Math.floor(imgEl.naturalWidth / cols);
-      const cellH = Math.floor(imgEl.naturalHeight / rows);
-      const nameCanvases = [];
-      const photoDataUrls = [];
-
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          const x = c * cellW;
-          const y = r * cellH;
-          // Name region = bottom 28% of cell
-          const nameY = y + Math.round(cellH * 0.72);
-          const nameH = cellH - Math.round(cellH * 0.72);
-          const nameCanvas = cropCell(imgEl, x, nameY, cellW, nameH);
-          nameCanvases.push(nameCanvas);
-          photoDataUrls.push(cropPhoto(imgEl, x, y, cellW, cellH));
-        }
+      let result;
+      if (isPDF) {
+        result = await parsePDF(file, cols, rows, setAnalyzeProgress);
+      } else {
+        result = await parseImage(imgEl, cols, rows, setAnalyzeProgress);
       }
-
-      const names = await ocrCells(nameCanvases, (i, total) => {
-        setAnalyzeProgress(Math.round((i / total) * 100));
-      });
-
-      const result = names.map((name, i) => ({
-        name: name || '',
-        photo: photoDataUrls[i],
-        skip: !name
-      }));
-
       setCells(result);
       setAnalyzed(true);
     } catch (err) {
-      console.error('OCR error', err);
-      // Fallback: just use the photos without OCR names
-      const cellW = Math.floor(imgEl.naturalWidth / cols);
-      const cellH = Math.floor(imgEl.naturalHeight / rows);
-      const result = [];
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          result.push({ name: '', photo: cropPhoto(imgEl, c * cellW, r * cellH, cellW, cellH), skip: false });
-        }
-      }
-      setCells(result);
-      setAnalyzed(true);
-      alert("L'OCR n'a pas fonctionné. Entrez les noms manuellement.");
+      console.error('parse error', err);
+      setError('Erreur lors de l\'analyse. Vérifiez le fichier et réessayez.');
     } finally {
       setAnalyzing(false);
     }
@@ -144,57 +196,35 @@ export const Trombinoscope = ({ setView }) => {
 
   const saveToRoster = () => {
     const data = loadTeacherData();
-    const existing = data.students;
     const toAdd = cells.filter(c => !c.skip && c.name.trim());
-
-    const newStudents = toAdd.map(cell => {
-      const existingStudent = existing.find(
-        s => s.name.toLowerCase() === cell.name.trim().toLowerCase()
-      );
-      if (existingStudent) {
-        // Update photo if missing
-        if (!existingStudent.photo && cell.photo) {
-          return { ...existingStudent, photo: cell.photo };
+    const newStudents = toAdd
+      .map(cell => {
+        const existing = data.students.find(
+          s => s.name.toLowerCase() === cell.name.trim().toLowerCase()
+        );
+        if (existing) {
+          if (!existing.photo && cell.photo) {
+            Object.assign(existing, { photo: cell.photo });
+          }
+          return null;
         }
-        return null; // skip, already exists
-      }
-      return {
-        id: generateId(),
-        name: cell.name.trim(),
-        photo: cell.photo,
-        aliases: [],
-        sessions: []
-      };
-    }).filter(Boolean);
-
-    const updatedExisting = existing.map(s => {
-      const updated = toAdd.find(c => s.name.toLowerCase() === c.name.trim().toLowerCase());
-      if (updated && !s.photo && updated.photo) {
-        return { ...s, photo: updated.photo };
-      }
-      return s;
-    });
-
-    saveTeacherData({ ...data, students: [...newStudents, ...updatedExisting] });
+        return { id: generateId(), name: cell.name.trim(), photo: cell.photo, aliases: [], sessions: [] };
+      })
+      .filter(Boolean);
+    saveTeacherData({ ...data, students: [...newStudents, ...data.students] });
     setView('teacher_hub');
   };
 
-  const toggleSkip = (i) => {
-    setCells(prev => prev.map((c, idx) => idx === i ? { ...c, skip: !c.skip } : c));
-  };
-
-  const startEdit = (i) => {
-    setEditingIdx(i);
-    setEditVal(cells[i].name);
-  };
-
+  const toggleSkip = (i) => setCells(prev => prev.map((c, idx) => idx === i ? { ...c, skip: !c.skip } : c));
+  const startEdit = (i) => { setEditingIdx(i); setEditVal(cells[i].name); };
   const confirmEdit = () => {
     if (editingIdx === null) return;
-    setCells(prev => prev.map((c, i) => i === editingIdx ? { ...c, name: editVal } : c));
+    setCells(prev => prev.map((c, i) => i === editingIdx ? { ...c, name: editVal, skip: !editVal.trim() } : c));
     setEditingIdx(null);
   };
 
   const validCount = cells.filter(c => !c.skip && c.name.trim()).length;
+  const hasFile = file !== null;
 
   return (
     <div className="space-y-5 animate-fade-in pb-8">
@@ -204,30 +234,34 @@ export const Trombinoscope = ({ setView }) => {
         </button>
         <div>
           <h2 className="text-xl font-bold text-white">Trombinoscope Pronote</h2>
-          <p className="text-slate-400 text-sm mt-0.5">Importez la photo de classe pour créer la liste.</p>
+          <p className="text-slate-400 text-sm mt-0.5">Importez le PDF Pronote pour créer la liste.</p>
         </div>
       </div>
 
-      {/* File upload */}
       <div
         onClick={() => fileRef.current?.click()}
         className="border-2 border-dashed border-slate-600 hover:border-slate-500 rounded-xl p-6 text-center cursor-pointer transition-all"
       >
-        {imgSrc ? (
-          <img src={imgSrc} alt="Trombinoscope" className="max-h-48 mx-auto rounded-lg object-contain" />
+        {preview ? (
+          <img src={preview} alt="Trombinoscope" className="max-h-48 mx-auto rounded-lg object-contain" />
+        ) : isPDF && file ? (
+          <div className="flex flex-col items-center gap-2">
+            <FileText size={40} className="text-blue-400" />
+            <p className="text-slate-200 text-sm font-medium">{file.name}</p>
+            <p className="text-slate-500 text-xs">{Math.round(file.size / 1024)} Ko</p>
+          </div>
         ) : (
           <>
             <Image size={40} className="text-slate-600 mx-auto mb-2" />
-            <p className="text-slate-400 text-sm">Cliquez pour sélectionner une photo de classe</p>
-            <p className="text-slate-600 text-xs mt-1">Screenshot ou export Pronote (JPG, PNG)</p>
+            <p className="text-slate-400 text-sm">Cliquez pour sélectionner le trombinoscope</p>
+            <p className="text-slate-500 text-xs mt-1">Export PDF Pronote ou image (JPG, PNG)</p>
           </>
         )}
-        <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFileChange} />
+        <input ref={fileRef} type="file" accept="image/*,.pdf" className="hidden" onChange={handleFileChange} />
       </div>
 
-      {imgSrc && !analyzed && (
+      {hasFile && !analyzed && (
         <>
-          {/* Grid settings */}
           <div className="grid grid-cols-2 gap-3">
             <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-3">
               <label className="text-slate-400 text-xs font-semibold uppercase block mb-2">Lignes</label>
@@ -248,6 +282,8 @@ export const Trombinoscope = ({ setView }) => {
           </div>
           <p className="text-slate-500 text-xs text-center">{rows * cols} élèves attendus</p>
 
+          {error && <p className="text-red-400 text-sm text-center bg-red-900/20 rounded-xl px-4 py-3">{error}</p>}
+
           <button
             onClick={analyze}
             disabled={analyzing}
@@ -256,21 +292,20 @@ export const Trombinoscope = ({ setView }) => {
             {analyzing ? (
               <>
                 <Loader2 size={18} className="animate-spin" />
-                Analyse OCR… {analyzeProgress}%
+                {isPDF ? 'Lecture du PDF…' : 'Analyse OCR…'} {analyzeProgress}%
               </>
             ) : (
-              <>Analyser les noms</>
+              <>{isPDF ? 'Lire les noms du PDF' : 'Analyser les noms'}</>
             )}
           </button>
         </>
       )}
 
-      {/* Results */}
       {analyzed && (
         <>
           <div className="text-sm text-slate-300">
             {validCount} élève{validCount !== 1 ? 's' : ''} prêt{validCount !== 1 ? 's' : ''} à importer.
-            Vérifiez et corrigez les noms si nécessaire.
+            {' '}Vérifiez et corrigez si nécessaire.
           </div>
 
           <div className="grid grid-cols-3 gap-2">
@@ -278,9 +313,7 @@ export const Trombinoscope = ({ setView }) => {
               <div
                 key={i}
                 className={`rounded-xl overflow-hidden border transition-all ${
-                  cell.skip
-                    ? 'opacity-30 border-slate-800'
-                    : 'border-slate-700 bg-slate-800/60'
+                  cell.skip ? 'opacity-30 border-slate-800' : 'border-slate-700 bg-slate-800/60'
                 }`}
               >
                 <img src={cell.photo} alt="" className="w-full aspect-square object-cover" />
@@ -319,7 +352,7 @@ export const Trombinoscope = ({ setView }) => {
           </button>
 
           <button
-            onClick={() => { setAnalyzed(false); setCells([]); }}
+            onClick={() => { setAnalyzed(false); setCells([]); setError(null); }}
             className="w-full text-slate-400 hover:text-slate-200 text-sm py-2"
           >
             Recommencer
