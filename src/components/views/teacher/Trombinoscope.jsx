@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react';
 import { ChevronLeft, Image, Loader2, Check, X, Edit3, Save, FileText } from 'lucide-react';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
 function loadTeacherData() {
   try {
@@ -64,8 +65,7 @@ function clusterCenter(cluster, getVal) {
 
 async function parsePDF(file, _cols, _rows, onProgress) {
   const pdfjsLib = await import('pdfjs-dist');
-  pdfjsLib.GlobalWorkerOptions.workerSrc =
-    'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs';
+  pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
   const buffer = await file.arrayBuffer();
   const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
