@@ -90,5 +90,17 @@ export function buildDemoClass() {
     return { id: uid('e'), name: st.name, photo: null, aliases: [], sessions, classId };
   });
 
-  return { cls: { id: classId, name: 'Classe exemple' }, students };
+  const absences = { 1: [2], 2: [2, 5], 4: [2, 3] };
+  const rollcalls = PROGRAMS.map((_, pi) => {
+    const absentIdx = absences[pi] || [];
+    return {
+      id: uid('r'),
+      date: now - (PROGRAMS.length - pi) * week,
+      classId,
+      present: students.filter((_, si) => !absentIdx.includes(si)).map(s => s.id),
+      absent: students.filter((_, si) => absentIdx.includes(si)).map(s => s.id),
+    };
+  });
+
+  return { cls: { id: classId, name: 'Classe exemple' }, students, rollcalls };
 }

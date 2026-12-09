@@ -11,6 +11,7 @@ import { SessionHistory } from './components/views/SessionHistory';
 import { SessionBilan } from './components/views/SessionBilan';
 import { StudentQR } from './components/views/StudentQR';
 import { StudentRecoveryScan } from './components/views/StudentRecoveryScan';
+import { decodeHistoryPayload } from './utils/qrData';
 import { TeacherHub } from './components/views/teacher/TeacherHub';
 import { TeacherStudentDetail } from './components/views/teacher/TeacherStudentDetail';
 import { RecoveryQR } from './components/views/teacher/RecoveryQR';
@@ -51,6 +52,24 @@ export default function App() {
   const profileKey = (name, id = activeProfileId) => `muscu_${name}_${id}`;
 
   const [view, setView] = useState(() => (activeProfileId ? 'menu' : 'profile_select'));
+  const readRecoveryHash = () => {
+    try {
+      const m = window.location.hash.match(/^#recup=(.+)$/);
+      if (!m) return null;
+      const decoded = decodeHistoryPayload(m[1]);
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      return decoded;
+    } catch { return null; }
+  };
+  const [pendingRecovery, setPendingRecovery] = useState(readRecoveryHash);
+  useEffect(() => {
+    const onHash = () => { const d = readRecoveryHash(); if (d) setPendingRecovery(d); };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  useEffect(() => {
+    if (pendingRecovery && activeProfileId && view === 'menu') setView('student_recovery_scan');
+  }, [pendingRecovery, activeProfileId, view]);
   const [savedRMs, setSavedRMs] = useState(() => {
     if (!activeProfileId) return {};
     try {
@@ -636,7 +655,9 @@ export default function App() {
 
         {view === 'student_recovery_scan' && (
           <StudentRecoveryScan
-            onRecoveryComplete={handleRecoverySessions}
+            onRecoveryComplete={(d) => { setPendingRecovery(null); handleRecoverySessions(d); }}
+            initialPayload={pendingRecovery}
+            onPayloadConsumed={() => setPendingRecovery(null)}
             onCancel={() => setView('menu')}
           />
         )}

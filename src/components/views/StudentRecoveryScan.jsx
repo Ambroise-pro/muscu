@@ -1,5 +1,5 @@
-import { useState, useCallback } from 'react';
-import { QrCode, CheckCircle, X, Circle } from 'lucide-react';
+import { useState, useCallback, useEffect, useRef } from 'react';
+import { QrCode, CheckCircle, X, Circle, FileUp } from 'lucide-react';
 import { QRScanner } from './teacher/QRScanner';
 import { isValidMuscuQR, decodeSession } from '../../utils/qrData';
 
@@ -8,11 +8,44 @@ const dayLabel = (key) =>
   new Date(key + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: 'short' });
 const seanceDay = (seance) => dayKey(seance.workout?.completedAt || seance.createdAt);
 
-export const StudentRecoveryScan = ({ onRecoveryComplete, onCancel }) => {
+export const StudentRecoveryScan = ({ onRecoveryComplete, onCancel, initialPayload = null, onPayloadConsumed }) => {
   const [scanning, setScanning] = useState(false);
   const [scanned, setScanned] = useState([]); // [{ seance, profile }]
   const [expectedDays, setExpectedDays] = useState([]);
   const [error, setError] = useState(null);
+  const fileRef = useRef(null);
+
+  const addPayload = useCallback((payload) => {
+    const sessions = (payload.sessions || []).filter(x => x && (x.workout || x.createdAt));
+    if (sessions.length === 0) { setError('Aucune séance dans ce fichier.'); return; }
+    setError(null);
+    setExpectedDays(sessions.map(x => dayKey(x.workout?.completedAt || x.createdAt)));
+    setScanned(prev => {
+      const known = new Set(prev.map(p => p.seance.id));
+      const added = sessions.filter(x => !known.has(x.id)).map(x => ({ seance: x, profile: payload.profile }));
+      return [...prev, ...added];
+    });
+  }, []);
+
+  useEffect(() => {
+    if (initialPayload) {
+      addPayload(initialPayload);
+      onPayloadConsumed?.();
+    }
+  }, [initialPayload]);
+
+  const onFile = async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+      const parsed = JSON.parse(await f.text());
+      if (parsed?.muscuRecovery !== 1) throw new Error('bad');
+      addPayload(parsed);
+    } catch {
+      setError("Ce fichier n'est pas un fichier de récupération MuscuTracker.");
+    }
+  };
 
   const handleQRResult = useCallback((qrData) => {
     if (!isValidMuscuQR(qrData) || !qrData.startsWith('MUSCU:1:s:')) {
@@ -140,6 +173,14 @@ export const StudentRecoveryScan = ({ onRecoveryComplete, onCancel }) => {
           {scanned.length === 0 ? 'Scanner les QR codes' : missingDays.length > 0 ? `Continuer (${missingDays.length} manquante${missingDays.length > 1 ? 's' : ''})` : 'Scanner encore'}
         </span>
       </button>
+
+      <button
+        onClick={() => fileRef.current?.click()}
+        className="w-full flex items-center justify-center gap-2 bg-slate-800/60 border border-slate-700/60 hover:border-slate-500 rounded-xl py-3 text-slate-200 text-sm font-semibold"
+      >
+        <FileUp size={16} /> Importer un fichier reçu de mon professeur
+      </button>
+      <input ref={fileRef} type="file" accept=".json,application/json" className="hidden" onChange={onFile} />
 
       {scanned.length > 0 && (
         <>

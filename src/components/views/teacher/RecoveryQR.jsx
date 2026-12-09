@@ -1,7 +1,7 @@
 import { useMemo, useState, useEffect } from 'react';
-import { ChevronLeft, ChevronRight, QrCode, LayoutGrid, Square } from 'lucide-react';
+import { ChevronLeft, ChevronRight, QrCode, LayoutGrid, Square, Link2, FileDown } from 'lucide-react';
 import QRCode from 'qrcode';
-import { encodeSession } from '../../../utils/qrData';
+import { encodeSession, encodeHistoryPayload } from '../../../utils/qrData';
 
 function loadTeacherData() {
   try {
@@ -82,6 +82,40 @@ export const RecoveryQR = ({ studentId, setView }) => {
   }, [studentId]);
 
   const back = () => setView('teacher_student');
+  const [feedback, setFeedback] = useState(null);
+  const flash = (msg) => { setFeedback(msg); setTimeout(() => setFeedback(null), 2500); };
+
+  const sessionsForShare = () => (student.sessions || []).map(s => s.seance).filter(Boolean);
+
+  const copyLink = async () => {
+    const payload = encodeHistoryPayload({ id: student.id, name: student.name }, sessionsForShare());
+    const url = `${window.location.origin}${window.location.pathname}#recup=${payload}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      flash('Lien copié');
+    } catch {
+      window.prompt('Copiez ce lien :', url);
+    }
+  };
+
+  const sendFile = async () => {
+    const payload = {
+      muscuRecovery: 1,
+      profile: { id: student.id, name: student.name },
+      sessions: JSON.parse(JSON.stringify(sessionsForShare())),
+    };
+    const fileName = `seances-${student.name.replace(/[^a-zA-Z0-9]+/g, '')}.json`;
+    const file = new File([JSON.stringify(payload)], fileName, { type: 'application/json' });
+    if (navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'Mes séances MuscuTracker' }); return; } catch { /* cancelled */ }
+    }
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url; a.download = fileName;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    flash('Fichier téléchargé');
+  };
 
   if (!student) {
     return (
@@ -122,15 +156,27 @@ export const RecoveryQR = ({ studentId, setView }) => {
           <div className="text-white font-bold text-sm truncate">{student.name}</div>
           <div className="text-slate-400 text-xs">{items.length} QR · à scanner dans « Récupérer séances »</div>
         </div>
+        <button onClick={copyLink} aria-label="Copier le lien de récupération" title="Copier le lien"
+          className="shrink-0 p-2 rounded-full bg-slate-800 border border-slate-700 text-slate-200 hover:border-slate-500">
+          <Link2 size={15} />
+        </button>
+        <button onClick={sendFile} aria-label="Envoyer un fichier de récupération" title="Envoyer / télécharger un fichier"
+          className="shrink-0 p-2 rounded-full bg-slate-800 border border-slate-700 text-slate-200 hover:border-slate-500">
+          <FileDown size={15} />
+        </button>
         {items.length > 1 && (
           <button
             onClick={toggleMode}
             className="shrink-0 flex items-center gap-1.5 bg-slate-800 border border-slate-700 hover:border-slate-500 text-slate-200 text-xs font-semibold rounded-full px-3 py-1.5"
           >
-            {single ? <><LayoutGrid size={13} /> Tous</> : <><Square size={13} /> Un par un</>}
+            {single ? <><LayoutGrid size={13} /> <span className="hidden min-[400px]:inline">Tous</span></> : <><Square size={13} /> <span className="hidden min-[400px]:inline">Un par un</span></>}
           </button>
         )}
       </div>
+
+      {feedback && (
+        <div className="absolute top-14 left-1/2 -translate-x-1/2 bg-emerald-600 text-white text-xs font-bold px-3 py-1.5 rounded-full z-10">{feedback}</div>
+      )}
 
       {single && items.length > 1 ? (
         <>

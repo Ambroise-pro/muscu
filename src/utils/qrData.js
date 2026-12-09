@@ -161,3 +161,24 @@ export function isValidMuscuQR(qrData) {
     qrData.startsWith('MUSCU:1:s:') || qrData.startsWith('MUSCU:1:c:')
   );
 }
+
+export function encodeHistoryPayload(profile, sessions) {
+  const compressed = deflate(JSON.stringify({
+    v: 1,
+    profile: { id: profile.id, name: profile.name },
+    sessions: sessions.map(minifySeance)
+  }));
+  return uint8ToBase64(compressed).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export function decodeHistoryPayload(b64url) {
+  try {
+    const b64 = b64url.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+    const json = new TextDecoder().decode(inflate(base64ToUint8(padded)));
+    const parsed = JSON.parse(json);
+    return Array.isArray(parsed.sessions) ? parsed : null;
+  } catch {
+    return null;
+  }
+}

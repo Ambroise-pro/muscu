@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronLeft, Pencil, QrCode, BarChart2, Calendar, Zap, TrendingUp, ChevronDown, ChevronUp } from 'lucide-react';
 import { StudentEditForm } from './StudentEditForm';
+import { computeAttendance } from '../../../utils/attendance';
 import { computeStudentStats, formatDate, getGoalLabel } from '../../../utils/teacherStats';
 
 function loadTeacherData() {
@@ -152,6 +153,7 @@ export const TeacherStudentDetail = ({ studentId, setView, onSelectStudentForRec
   }
 
   const stats = computeStudentStats(student);
+  const attendance = computeAttendance(student.id, data.rollcalls || []);
 
   return (
     <div className="space-y-5 animate-fade-in pb-8">
@@ -235,6 +237,25 @@ export const TeacherStudentDetail = ({ studentId, setView, onSelectStudentForRec
       {/* Stats tab */}
       {tab === 'stats' && (
         <div className="space-y-4">
+          {attendance.total > 0 && (
+            <div className="bg-slate-800/60 border border-slate-700/50 rounded-xl2 p-3.5">
+              <div className="flex items-baseline justify-between">
+                <div className="text-slate-400 text-[11px] font-semibold uppercase tracking-wide">Présence</div>
+                <div className={`text-2xl font-black ${attendance.recurrent ? 'text-red-400' : 'text-emerald-400'}`}>
+                  {attendance.present}/{attendance.total}
+                  <span className="text-slate-500 text-xs font-semibold ml-1.5">{attendance.rate}%</span>
+                </div>
+              </div>
+              {attendance.absent > 0 && (
+                <div className="text-slate-400 text-xs mt-1.5">
+                  <span className={attendance.recurrent ? 'text-red-300 font-bold' : ''}>
+                    {attendance.recurrent ? 'Absent récurrent · ' : ''}Absences :
+                  </span>{' '}
+                  {attendance.absentDates.map(d => formatDate(d)).join(', ')}
+                </div>
+              )}
+            </div>
+          )}
           {!stats ? (
             <div className="text-center py-8 text-slate-500 text-sm">Pas encore de données.</div>
           ) : (

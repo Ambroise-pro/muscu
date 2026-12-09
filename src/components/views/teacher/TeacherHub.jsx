@@ -1,8 +1,9 @@
 import { useState, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus, QrCode, Users, Image, ChevronRight, Trash2, Search, GraduationCap, ChevronDown, ChevronLeft, CheckCircle, AlertTriangle, Check, UserCheck, Pencil, Download, Upload } from 'lucide-react';
+import { Plus, QrCode, Users, Image, ChevronRight, Trash2, Search, GraduationCap, ChevronDown, ChevronLeft, CheckCircle, AlertTriangle, Check, UserCheck, Pencil, Download, Upload, BarChart3 } from 'lucide-react';
 import { QRScanner } from './QRScanner';
 import { StudentEditForm } from './StudentEditForm';
+import { ClassDashboard } from './ClassDashboard';
 import { dataHash, getLastExport, markSaved, downloadBackup, readBackupFile, mergeBackup } from '../../../utils/teacherBackup';
 import { buildDemoClass } from '../../../utils/demoClass';
 import { decodeSession, isValidMuscuQR } from '../../../utils/qrData';
@@ -177,6 +178,63 @@ function RollcallSetup({ students, onStart, onCancel }) {
   );
 }
 
+// ── RollcallReview ────────────────────────────────────────────────────────────
+function RollcallReview({ students, initialPresent, onSave, onCancel }) {
+  const [present, setPresent] = useState(() => new Set(initialPresent));
+  const toggle = id => setPresent(prev => {
+    const next = new Set(prev);
+    next.has(id) ? next.delete(id) : next.add(id);
+    return next;
+  });
+  const absentCount = students.length - students.filter(s => present.has(s.id)).length;
+  const today = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+  return (
+    <div className="space-y-4 animate-fade-in pb-8">
+      <div className="flex items-center gap-2">
+        <button onClick={onCancel} className="text-slate-400 hover:text-white"><ChevronLeft size={22} /></button>
+        <div>
+          <h2 className="text-xl font-bold text-white">Valider l'appel</h2>
+          <p className="text-slate-400 text-sm capitalize">{today}</p>
+        </div>
+      </div>
+      <p className="text-slate-300 text-sm px-1">
+        <span className="text-emerald-400 font-bold">{students.length - absentCount} présent{students.length - absentCount !== 1 ? 's' : ''}</span>
+        {' · '}
+        <span className={absentCount ? 'text-red-400 font-bold' : 'text-slate-500'}>{absentCount} absent{absentCount !== 1 ? 's' : ''}</span>
+        <span className="text-slate-500"> — touchez un élève pour corriger.</span>
+      </p>
+      <div className="space-y-1.5">
+        {students.map(s => {
+          const on = present.has(s.id);
+          return (
+            <button
+              key={s.id}
+              onClick={() => toggle(s.id)}
+              className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl border transition-all ${
+                on ? 'bg-emerald-900/20 border-emerald-500/30' : 'bg-red-950/30 border-red-500/30'
+              }`}
+            >
+              {s.photo
+                ? <img src={s.photo} className="w-8 h-8 rounded-full object-cover shrink-0" alt="" />
+                : <div className="w-8 h-8 rounded-full bg-slate-700 flex items-center justify-center text-xs font-bold text-slate-300 shrink-0">{s.name[0]?.toUpperCase()}</div>}
+              <span className="text-white text-sm flex-1 text-left truncate">{s.name}</span>
+              <span className={`text-xs font-bold ${on ? 'text-emerald-400' : 'text-red-400'}`}>{on ? 'Présent' : 'Absent'}</span>
+            </button>
+          );
+        })}
+      </div>
+      <button
+        onClick={() => onSave(present)}
+        className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-4 rounded-xl flex items-center justify-center gap-2"
+      >
+        <Check size={18} /> Enregistrer l'appel
+      </button>
+      <button onClick={onCancel} className="w-full text-slate-400 hover:text-slate-200 text-sm py-2">Ne pas enregistrer</button>
+    </div>
+  );
+}
+
 // ── AssignmentView ────────────────────────────────────────────────────────────
 // Post-scan: attribute each scanned session to a student.
 function AssignmentView({ queue, students, onDone, onRescan, rollcallStudentIds = [] }) {
@@ -233,7 +291,7 @@ function AssignmentView({ queue, students, onDone, onRescan, rollcallStudentIds 
       };
     });
     saveTeacherData(d);
-    onDone(confirmed);
+    onDone(confirmed, selections.filter(Boolean));
   };
 
   return (
@@ -463,6 +521,7 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
   const activeClassObj = classes.find(c => c.id === activeClass);
 
   const [editingStudent, setEditingStudent] = useState(null);
+  const [reviewPresent, setReviewPresent] = useState([]);
   const [pendingBackup, setPendingBackup] = useState(null);
   const [importError, setImportError] = useState(null);
   const [lastExport, setLastExport] = useState(getLastExport);
@@ -486,7 +545,7 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
   };
   const applyBackup = (mode) => {
     if (mode === 'replace') {
-      const next = { ...data, classes: pendingBackup.classes, students: pendingBackup.students, activeClassId: 'all' };
+      const next = { ...data, classes: pendingBackup.classes, students: pendingBackup.students, rollcalls: pendingBackup.rollcalls || [], activeClassId: 'all' };
       persist(next);
       markSaved(next);
       setLastExport(getLastExport());
@@ -504,8 +563,8 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
     persist({ ...data, classes: [...classes, cls], activeClassId: cls.id });
   };
   const addDemoClass = () => {
-    const { cls, students } = buildDemoClass();
-    persist({ ...data, classes: [...classes, cls], students: [...students, ...data.students], activeClassId: cls.id });
+    const { cls, students, rollcalls } = buildDemoClass();
+    persist({ ...data, classes: [...classes, cls], students: [...students, ...data.students], rollcalls: [...(data.rollcalls || []), ...rollcalls], activeClassId: cls.id });
   };
   const renameClass = () => {
     const name = prompt('Nouveau nom de la classe :', activeClassObj.name);
@@ -538,13 +597,37 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
 
   const closeScan = () => {
     if (queue.length > 0) setMode('assign');
+    else if (rollcallStudentIds.length > 0) { setReviewPresent([]); setMode('rollcall_review'); }
     else setMode('hub');
   };
 
-  const handleAssignDone = (count) => {
+  const handleAssignDone = (count, presentIds) => {
     setData(loadTeacherData());
     setQueue([]);
+    if (rollcallStudentIds.length > 0 && presentIds) {
+      setReviewPresent(presentIds);
+      setMode('rollcall_review');
+      return;
+    }
     setRollcallStudentIds([]);
+    setMode('hub');
+  };
+
+  const saveRollcall = (presentSet) => {
+    const fresh = loadTeacherData();
+    const present = rollcallStudentIds.filter(id => presentSet.has(id));
+    const absent = rollcallStudentIds.filter(id => !presentSet.has(id));
+    const next = {
+      ...fresh,
+      rollcalls: [
+        ...(fresh.rollcalls || []),
+        { id: generateId(), date: Date.now(), classId: classes.some(c => c.id === activeClass) ? activeClass : null, present, absent },
+      ],
+    };
+    saveTeacherData(next);
+    setData(next);
+    setRollcallStudentIds([]);
+    setReviewPresent([]);
     setMode('hub');
   };
 
@@ -664,6 +747,31 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
         onClose={closeScan}
         hint={rollcallStudentIds.length > 0 ? 'Chaque élève présente son QR de fin de séance' : 'QR de fin de séance élève'}
         overlay={overlay}
+      />
+    );
+  }
+
+  // ── Rollcall review ────────────────────────────────────────────────────────
+  if (mode === 'rollcall_review') {
+    return (
+      <RollcallReview
+        students={data.students.filter(s => rollcallStudentIds.includes(s.id))}
+        initialPresent={reviewPresent}
+        onSave={saveRollcall}
+        onCancel={() => { setRollcallStudentIds([]); setReviewPresent([]); setMode('hub'); }}
+      />
+    );
+  }
+
+  if (mode === 'dashboard') {
+    return (
+      <ClassDashboard
+        title={activeClassObj ? activeClassObj.name : activeClass === 'none' ? 'Sans classe' : 'Toutes les classes'}
+        students={visibleStudents}
+        rollcalls={(data.rollcalls || []).filter(r => activeClass === 'all' || (activeClass === 'none' ? !r.classId : r.classId === activeClass))}
+        onBack={() => setMode('hub')}
+        onSelectStudent={onSelectStudent}
+        setView={setView}
       />
     );
   }
@@ -817,6 +925,23 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
             <div className="text-emerald-400/60 text-xs">Séance du jour · voir les absents</div>
           </div>
           <ChevronRight size={16} className="text-emerald-700 shrink-0" />
+        </button>
+      )}
+
+      {visibleStudents.length > 0 && (
+        <button
+          onClick={() => setMode('dashboard')}
+          className="w-full flex items-center gap-3 rounded-xl2 px-4 py-3.5 text-left transition-all active:scale-[0.99]"
+          style={{ background: 'linear-gradient(135deg, rgba(109,40,217,0.2) 0%, rgba(139,92,246,0.08) 100%)', border: '1px solid rgba(139,92,246,0.25)' }}
+        >
+          <div className="w-10 h-10 rounded-xl bg-purple-500/20 flex items-center justify-center shrink-0">
+            <BarChart3 size={19} className="text-purple-300" />
+          </div>
+          <div className="flex-1">
+            <div className="text-purple-100 font-bold text-sm">Tableau de classe</div>
+            <div className="text-purple-400/60 text-xs">Séances, présence, ressenti · élèves à relancer</div>
+          </div>
+          <ChevronRight size={16} className="text-purple-700 shrink-0" />
         </button>
       )}
 

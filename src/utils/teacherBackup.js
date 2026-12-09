@@ -2,7 +2,7 @@ const HASH_KEY = 'muscu_teacher_export_hash';
 const DATE_KEY = 'muscu_teacher_export_date';
 
 export function dataHash(data) {
-  const str = JSON.stringify({ classes: data.classes || [], students: data.students || [] });
+  const str = JSON.stringify({ classes: data.classes || [], students: data.students || [], rollcalls: data.rollcalls || [] });
   let h = 5381;
   for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
   return String(h) + ':' + str.length;
@@ -27,6 +27,7 @@ export function downloadBackup(data) {
     exportedAt: new Date().toISOString(),
     classes: data.classes || [],
     students: data.students || [],
+    rollcalls: data.rollcalls || [],
   };
   const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -45,15 +46,17 @@ export async function readBackupFile(file) {
   if (parsed?.muscuTeacherBackup !== 1 || !Array.isArray(parsed.students) || !Array.isArray(parsed.classes)) {
     throw new Error('Fichier de sauvegarde invalide');
   }
-  return { classes: parsed.classes, students: parsed.students };
+  return { classes: parsed.classes, students: parsed.students, rollcalls: Array.isArray(parsed.rollcalls) ? parsed.rollcalls : [] };
 }
 
 export function mergeBackup(current, backup) {
   const classIds = new Set((current.classes || []).map(c => c.id));
   const studentIds = new Set((current.students || []).map(s => s.id));
+  const rollIds = new Set((current.rollcalls || []).map(r => r.id));
   return {
     ...current,
     classes: [...(current.classes || []), ...backup.classes.filter(c => !classIds.has(c.id))],
     students: [...(current.students || []), ...backup.students.filter(s => !studentIds.has(s.id))],
+    rollcalls: [...(current.rollcalls || []), ...(backup.rollcalls || []).filter(r => !rollIds.has(r.id))],
   };
 }
