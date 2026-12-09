@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef } from 'react';
-import { Plus, QrCode, Users, Image, ChevronRight, Trash2, Search, GraduationCap, ChevronDown, ChevronLeft, CheckCircle, AlertTriangle, Check, UserCheck } from 'lucide-react';
+import { Plus, QrCode, Users, Image, ChevronRight, Trash2, Search, GraduationCap, ChevronDown, ChevronLeft, CheckCircle, AlertTriangle, Check, UserCheck, Pencil } from 'lucide-react';
 import { QRScanner } from './QRScanner';
 import { decodeSession, isValidMuscuQR } from '../../../utils/qrData';
 import { findBestMatch, getRankedMatches } from '../../../utils/fuzzyMatch';
@@ -445,6 +445,41 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
   const [queue, setQueue] = useState([]);
   const [rollcallStudentIds, setRollcallStudentIds] = useState([]); // IDs for appel mode
   const [search, setSearch] = useState('');
+  const classes = data.classes || [];
+  const hasUnassigned = data.students.some(s => !s.classId || !classes.some(c => c.id === s.classId));
+  const storedClass = data.activeClassId || 'all';
+  const activeClass = storedClass === 'all' || storedClass === 'none' || classes.some(c => c.id === storedClass)
+    ? storedClass : 'all';
+  const inClass = (s) => {
+    if (activeClass === 'all') return true;
+    if (activeClass === 'none') return !s.classId || !classes.some(c => c.id === s.classId);
+    return s.classId === activeClass;
+  };
+  const visibleStudents = data.students.filter(inClass);
+  const activeClassObj = classes.find(c => c.id === activeClass);
+
+  const persist = (next) => { setData(next); saveTeacherData(next); };
+  const selectClass = (id) => persist({ ...data, activeClassId: id });
+  const createClass = () => {
+    const name = prompt('Nom de la classe (ex. 6e B) :');
+    if (!name?.trim()) return;
+    const cls = { id: generateId(), name: name.trim() };
+    persist({ ...data, classes: [...classes, cls], activeClassId: cls.id });
+  };
+  const renameClass = () => {
+    const name = prompt('Nouveau nom de la classe :', activeClassObj.name);
+    if (!name?.trim()) return;
+    persist({ ...data, classes: classes.map(c => c.id === activeClass ? { ...c, name: name.trim() } : c) });
+  };
+  const deleteClass = () => {
+    if (!confirm(`Supprimer la classe « ${activeClassObj.name} » ? Ses élèves sont conservés (sans classe).`)) return;
+    persist({
+      ...data,
+      classes: classes.filter(c => c.id !== activeClass),
+      students: data.students.map(s => s.classId === activeClass ? { ...s, classId: null } : s),
+      activeClassId: 'all',
+    });
+  };
 
   const handleQRResult = useCallback((qrData) => {
     if (!isValidMuscuQR(qrData) || !qrData.startsWith('MUSCU:1:s:')) return;
@@ -475,7 +510,10 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
   const addStudent = () => {
     const name = prompt("Nom de l'élève :");
     if (!name?.trim()) return;
-    const newStudent = { id: generateId(), name: name.trim(), photo: null, aliases: [], sessions: [] };
+    const newStudent = {
+      id: generateId(), name: name.trim(), photo: null, aliases: [], sessions: [],
+      classId: classes.some(c => c.id === activeClass) ? activeClass : null,
+    };
     const next = { ...data, students: [newStudent, ...data.students] };
     setData(next);
     saveTeacherData(next);
@@ -492,7 +530,7 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
   if (mode === 'rollcall_setup') {
     return (
       <RollcallSetup
-        students={data.students}
+        students={visibleStudents}
         onStart={ids => { setRollcallStudentIds(ids); setQueue([]); setMode('scan'); }}
         onCancel={() => setMode('hub')}
       />
@@ -603,7 +641,7 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
   }
 
   // ── Hub mode ───────────────────────────────────────────────────────────────
-  const filtered = data.students.filter(s =>
+  const filtered = visibleStudents.filter(s =>
     s.name.toLowerCase().includes(search.toLowerCase())
   );
 
@@ -629,8 +667,48 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
         </div>
         {data.students.length > 0 && (
           <div className="mt-3 flex items-baseline gap-1.5">
-            <span className="text-2xl font-black text-white">{data.students.length}</span>
-            <span className="text-slate-400 text-sm">élève{data.students.length !== 1 ? 's' : ''} enregistré{data.students.length !== 1 ? 's' : ''}</span>
+            <span className="text-2xl font-black text-white">{visibleStudents.length}</span>
+            <span className="text-slate-400 text-sm">élève{visibleStudents.length !== 1 ? 's' : ''}
+              {activeClassObj ? ` en ${activeClassObj.name}` : ' enregistré' + (visibleStudents.length !== 1 ? 's' : '')}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Classes */}
+      <div className="space-y-2">
+        <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
+          {[
+            { id: 'all', name: 'Toutes' },
+            ...classes,
+            ...(classes.length > 0 && hasUnassigned ? [{ id: 'none', name: 'Sans classe' }] : []),
+          ].map(c => (
+            <button
+              key={c.id}
+              onClick={() => selectClass(c.id)}
+              className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors ${
+                activeClass === c.id
+                  ? 'bg-purple-600 border-purple-500 text-white'
+                  : 'bg-slate-800/60 border-slate-700/60 text-slate-300 hover:border-slate-500'
+              }`}
+            >
+              {c.name}
+            </button>
+          ))}
+          <button
+            onClick={createClass}
+            className="shrink-0 flex items-center gap-1 px-3.5 py-1.5 rounded-full text-xs font-bold border border-dashed border-slate-600 text-slate-400 hover:text-white hover:border-slate-400"
+          >
+            <Plus size={12} /> Classe
+          </button>
+        </div>
+        {activeClassObj && (
+          <div className="flex gap-3 text-xs">
+            <button onClick={renameClass} className="flex items-center gap-1 text-slate-400 hover:text-white">
+              <Pencil size={11} /> Renommer la classe
+            </button>
+            <button onClick={deleteClass} className="flex items-center gap-1 text-red-400/70 hover:text-red-400">
+              <Trash2 size={11} /> Supprimer la classe
+            </button>
           </div>
         )}
       </div>
@@ -665,7 +743,7 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
         </button>
       </div>
 
-      {data.students.length > 0 && (
+      {visibleStudents.length > 0 && (
         <button
           onClick={() => setMode('rollcall_setup')}
           className="w-full flex items-center gap-3 rounded-xl2 px-4 py-3.5 text-left transition-all active:scale-[0.99]"
@@ -682,9 +760,9 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
         </button>
       )}
 
-      <WorkloadAlerts students={data.students} onSelectStudent={onSelectStudent} setView={setView} />
+      <WorkloadAlerts students={visibleStudents} onSelectStudent={onSelectStudent} setView={setView} />
 
-      {data.students.length > 4 && (
+      {visibleStudents.length > 4 && (
         <div className="relative">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
@@ -696,17 +774,19 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
         </div>
       )}
 
-      {data.students.length === 0 && (
+      {visibleStudents.length === 0 && (
         <div className="text-center py-12">
           <div className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4" style={{ background: 'linear-gradient(135deg, #1e1b4b, #2e1065)' }}>
             <Users size={26} className="text-purple-500" />
           </div>
-          <p className="text-slate-400 font-semibold text-sm">Aucun élève pour l'instant</p>
+          <p className="text-slate-400 font-semibold text-sm">
+            {activeClassObj ? `Aucun élève en ${activeClassObj.name}` : "Aucun élève pour l'instant"}
+          </p>
           <p className="text-slate-600 text-xs mt-1">Scannez une séance ou importez un trombinoscope.</p>
         </div>
       )}
 
-      {filtered.length === 0 && data.students.length > 0 && (
+      {filtered.length === 0 && visibleStudents.length > 0 && (
         <p className="text-center text-slate-500 text-sm py-4">Aucun résultat pour cette recherche.</p>
       )}
 

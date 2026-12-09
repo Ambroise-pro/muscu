@@ -247,6 +247,14 @@ export const Trombinoscope = ({ setView }) => {
   const [editVal, setEditVal] = useState('');
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [classes] = useState(() => loadTeacherData().classes || []);
+  const [targetClass, setTargetClass] = useState(() => {
+    const d = loadTeacherData();
+    const cls = d.classes || [];
+    if (cls.some(c => c.id === d.activeClassId)) return d.activeClassId;
+    return cls.length ? cls[0].id : '__new';
+  });
+  const [newClassName, setNewClassName] = useState('');
 
   const handleFileChange = (e) => {
     const f = e.target.files?.[0];
@@ -302,11 +310,23 @@ export const Trombinoscope = ({ setView }) => {
 
   const saveToRoster = () => {
     const data = loadTeacherData();
+    let allClasses = data.classes || [];
+    let classId = null;
+    if (targetClass === '__new') {
+      const name = newClassName.trim();
+      if (name) {
+        classId = generateId();
+        allClasses = [...allClasses, { id: classId, name }];
+      }
+    } else if (targetClass) {
+      classId = targetClass;
+    }
+
     const toAdd = cells.filter(c => !c.skip && c.name.trim());
     const newStudents = toAdd
       .map(cell => {
         const existing = data.students.find(
-          s => s.name.toLowerCase() === cell.name.trim().toLowerCase()
+          s => (s.classId || null) === classId && s.name.toLowerCase() === cell.name.trim().toLowerCase()
         );
         if (existing) {
           if (!existing.photo && cell.photo) {
@@ -314,10 +334,15 @@ export const Trombinoscope = ({ setView }) => {
           }
           return null;
         }
-        return { id: generateId(), name: cell.name.trim(), photo: cell.photo, aliases: [], sessions: [] };
+        return { id: generateId(), name: cell.name.trim(), photo: cell.photo, aliases: [], sessions: [], classId };
       })
       .filter(Boolean);
-    saveTeacherData({ ...data, students: [...newStudents, ...data.students] });
+    saveTeacherData({
+      ...data,
+      classes: allClasses,
+      activeClassId: classId || data.activeClassId || 'all',
+      students: [...newStudents, ...data.students],
+    });
     setView('teacher_hub');
   };
 
@@ -457,6 +482,27 @@ export const Trombinoscope = ({ setView }) => {
                 </div>
               </div>
             ))}
+          </div>
+
+          <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-3 space-y-2">
+            <label className="text-slate-400 text-xs font-semibold uppercase block">Importer dans la classe</label>
+            <select
+              value={targetClass}
+              onChange={e => setTargetClass(e.target.value)}
+              className="w-full bg-slate-900 border border-slate-600 rounded-lg text-white text-sm px-3 py-2 outline-none"
+            >
+              {classes.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              <option value="__new">+ Nouvelle classe…</option>
+              <option value="">Sans classe</option>
+            </select>
+            {targetClass === '__new' && (
+              <input
+                value={newClassName}
+                onChange={e => setNewClassName(e.target.value)}
+                placeholder="Nom de la classe (ex. 6e B)"
+                className="w-full bg-slate-900 border border-slate-600 focus:border-purple-500/50 rounded-lg text-white text-sm px-3 py-2 outline-none"
+              />
+            )}
           </div>
 
           <button

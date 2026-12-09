@@ -154,11 +154,13 @@ export const TeacherStudentDetail = ({ studentId, setView, onSelectStudentForRec
   const [editing, setEditing] = useState(false);
   const [nameVal, setNameVal] = useState('');
   const [photoVal, setPhotoVal] = useState(null);
+  const [classVal, setClassVal] = useState('');
   const photoRef = useRef(null);
 
   const startEditing = () => {
     setNameVal(student.name);
     setPhotoVal(student.photo || null);
+    setClassVal(student.classId || '');
     setEditing(true);
   };
 
@@ -168,7 +170,7 @@ export const TeacherStudentDetail = ({ studentId, setView, onSelectStudentForRec
     const fresh = loadTeacherData();
     saveTeacherData({
       ...fresh,
-      students: fresh.students.map(s => s.id === studentId ? { ...s, name, photo: photoVal } : s),
+      students: fresh.students.map(s => s.id === studentId ? { ...s, name, photo: photoVal, classId: classVal || null } : s),
     });
     setEditing(false);
     setTick(t => t + 1);
@@ -250,6 +252,16 @@ export const TeacherStudentDetail = ({ studentId, setView, onSelectStudentForRec
               className="flex-1 min-w-0 bg-slate-900 border border-slate-600 focus:border-purple-500/50 rounded-lg text-white px-3 py-2 outline-none"
             />
           </div>
+          {(data.classes || []).length > 0 && (
+            <select
+              value={classVal}
+              onChange={e => setClassVal(e.target.value)}
+              className="w-full bg-slate-900 border border-slate-600 rounded-lg text-white text-sm px-3 py-2 outline-none"
+            >
+              <option value="">Sans classe</option>
+              {data.classes.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          )}
           {photoVal && (
             <button onClick={() => setPhotoVal(null)} className="text-xs text-red-400/80 hover:text-red-400">
               Retirer la photo
