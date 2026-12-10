@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronLeft, Pencil, QrCode, BarChart2, Calendar, Zap, TrendingUp, ChevronDown, ChevronUp } from 'lucide-react';
 import { StudentEditForm } from './StudentEditForm';
+import { computeRmProgress } from '../../../utils/rmProgress';
 import { computeAttendance } from '../../../utils/attendance';
 import { computeStudentStats, formatDate, getGoalLabel } from '../../../utils/teacherStats';
 
@@ -154,6 +155,7 @@ export const TeacherStudentDetail = ({ studentId, setView, onSelectStudentForRec
   }
 
   const stats = computeStudentStats(student);
+  const rm = computeRmProgress(student);
   const attendance = computeAttendance(student.id, data.rollcalls || []);
 
   return (
@@ -238,6 +240,30 @@ export const TeacherStudentDetail = ({ studentId, setView, onSelectStudentForRec
       {/* Stats tab */}
       {tab === 'stats' && (
         <div className="space-y-4">
+          <div className="bg-slate-800/60 border border-slate-700/50 rounded-xl2 p-3.5 space-y-3">
+            <div className="flex items-baseline justify-between">
+              <div className="text-slate-400 text-[11px] font-semibold uppercase tracking-wide">RM (1 par muscle)</div>
+              <div className="text-2xl font-black text-sky-400">
+                {rm.done}/{rm.total}
+                <span className="text-slate-500 text-xs font-semibold ml-1.5">reste {rm.remaining}</span>
+              </div>
+            </div>
+            {rm.zones.map(z => (
+              <div key={z.label}>
+                <div className="flex justify-between text-xs mb-1">
+                  <span className="text-slate-300 font-semibold">{z.label}</span>
+                  <span className={z.done === z.total ? 'text-emerald-400 font-bold' : 'text-slate-400'}>{z.done}/{z.total}</span>
+                </div>
+                <div className="bg-slate-700 rounded-full h-1.5">
+                  <div className={`${z.done === z.total ? 'bg-emerald-500' : 'bg-sky-500'} rounded-full h-1.5`} style={{ width: `${(z.done / z.total) * 100}%` }} />
+                </div>
+                {z.missing.length > 0 && (
+                  <div className="text-slate-500 text-[11px] mt-1">Reste : {z.missing.join(', ')}</div>
+                )}
+              </div>
+            ))}
+          </div>
+
           {attendance.total > 0 && (
             <div className="bg-slate-800/60 border border-slate-700/50 rounded-xl2 p-3.5">
               <div className="flex items-baseline justify-between">

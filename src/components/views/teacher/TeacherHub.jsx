@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Plus, QrCode, Users, Image, ChevronRight, Trash2, Search, GraduationCap, ChevronDown, ChevronLeft, CheckCircle, AlertTriangle, Check, UserCheck, Pencil, Download, Upload, BarChart3 } from 'lucide-react';
 import { QRScanner } from './QRScanner';
 import { StudentEditForm } from './StudentEditForm';
+import { computeRmProgress } from '../../../utils/rmProgress';
 import { ClassDashboard } from './ClassDashboard';
 import { dataHash, getLastExport, markSaved, downloadBackup, readBackupFile, mergeBackup } from '../../../utils/teacherBackup';
 import { buildDemoClass } from '../../../utils/demoClass';
@@ -990,6 +991,7 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
                 <div className="text-white font-semibold text-sm truncate">{student.name}</div>
                 <div className="text-slate-400 text-xs mt-0.5">
                   {sessCount} séance{sessCount !== 1 ? 's' : ''}
+                  {(() => { const rm = computeRmProgress(student); return ` · RM ${rm.done}/${rm.total}`; })()}
                   {lastSess && ` · ${new Date(lastSess.seance?.workout?.completedAt || lastSess.receivedAt).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })}`}
                   {lastBilan?.ressenti && ` · ${RESSENTIS[lastBilan.ressenti]}`}
                 </div>

@@ -1,3 +1,6 @@
+import { MUSCLE_GROUPS } from '../constants/muscles';
+import { EXERCISES_DATABASE } from '../constants/exercises';
+
 const STUDENTS = [
   { name: 'MARTIN Léa', level: 1.0 },
   { name: 'DUPONT Hugo', level: 1.25 },
@@ -40,6 +43,7 @@ const AMELIORER = ['Ralentir la descente', 'Augmenter les charges', 'Mieux gaine
 const OBJECTIF = ['Gagner en force', 'Prise de volume', 'Tonification', 'Progresser sur les jambes'];
 const GOALS = ['volume', 'tonification', 'puissance'];
 
+const RM_COUNTS = [4, 9, 6, 12, 15, 2];
 const uid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const round = (n) => Math.round(n * 2) / 2;
 
@@ -65,6 +69,16 @@ export function buildDemoClass() {
           seriesPlan: Array.from({ length: sets }, () => ({ weight, reps: it.reps, done: true })),
         };
       });
+      const rmCalcs = MUSCLE_GROUPS.slice(0, RM_COUNTS[si])
+        .filter((_, mi) => mi % PROGRAMS.length === pi)
+        .map((muscle, k) => {
+          const w = round((30 + k * 5) * st.level);
+          return {
+            id: uid('m'), date: iso, muscle,
+            exercise: EXERCISES_DATABASE[muscle]?.[0] || muscle,
+            rmResult: Math.round(w * 1.3), weightInput: w, repsInput: 8,
+          };
+        });
       return {
         id: uid('s'),
         receivedAt: when,
@@ -72,6 +86,7 @@ export function buildDemoClass() {
         seance: {
           id: uid('q'),
           createdAt: iso,
+          rmCalcs,
           workout: {
             settings: { goal: GOALS[(si + pi) % GOALS.length] },
             items,

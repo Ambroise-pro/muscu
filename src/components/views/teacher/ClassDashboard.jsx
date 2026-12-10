@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronLeft, ChevronUp, ChevronDown } from 'lucide-react';
 import { computeStudentStats } from '../../../utils/teacherStats';
+import { computeRmProgress, RM_TOTAL } from '../../../utils/rmProgress';
 import { computeAttendance } from '../../../utils/attendance';
 
 const RESSENTIS = ['', '😩', '😕', '😐', '😊', '🤩'];
@@ -21,12 +22,14 @@ export const ClassDashboard = ({ title, students, rollcalls, onBack, onSelectStu
   const rows = students.map(s => {
     const st = computeStudentStats(s);
     const att = computeAttendance(s.id, rollcalls);
+    const rm = computeRmProgress(s);
     const last = st?.lastSession ? new Date(st.lastSession).getTime() : null;
     const daysSince = last ? Math.floor((now - last) / 86400000) : null;
     return {
       student: s,
       name: s.name,
       sessions: st?.sessionCount || 0,
+      rm: rm.done,
       daysSince,
       ressenti: st?.avgRessenti ?? null,
       fatigue: st?.avgFatigue ?? null,
@@ -52,6 +55,8 @@ export const ClassDashboard = ({ title, students, rollcalls, onBack, onSelectStu
   const totalSessions = rows.reduce((n, r) => n + r.sessions, 0);
   const rated = rows.filter(r => r.ressenti !== null);
   const avgRessenti = rated.length ? rated.reduce((n, r) => n + r.ressenti, 0) / rated.length : null;
+  const totalRm = rows.reduce((n, r) => n + r.rm, 0);
+  const rmComplete = rows.filter(r => r.rm === RM_TOTAL).length;
   const inactiveCount = rows.filter(r => r.inactive).length;
   const withRate = rows.filter(r => r.rate !== null);
   const avgRate = withRate.length ? Math.round(withRate.reduce((n, r) => n + r.rate, 0) / withRate.length) : null;
@@ -77,13 +82,16 @@ export const ClassDashboard = ({ title, students, rollcalls, onBack, onSelectStu
         <Summary label="Séances" value={totalSessions} sub={students.length ? `${(totalSessions / students.length).toFixed(1)} par élève` : ''} color="text-purple-400" />
         <Summary label="Présence" value={avgRate !== null ? `${avgRate}%` : '—'} sub={`${rollcalls.length} appel${rollcalls.length !== 1 ? 's' : ''}`} color="text-emerald-400" />
         <Summary label="Ressenti moyen" value={avgRessenti !== null ? RESSENTIS[Math.round(avgRessenti)] : '—'} sub={avgRessenti !== null ? `${avgRessenti.toFixed(1)}/5` : ''} />
+        <Summary label="RM réalisées" value={`${totalRm}/${rows.length * RM_TOTAL}`} sub={rows.length ? `${Math.round((totalRm / (rows.length * RM_TOTAL)) * 100)}% · reste ${rows.length * RM_TOTAL - totalRm}` : ''} color="text-sky-400" />
+        <Summary label="RM terminées" value={`${rmComplete}/${rows.length}`} sub={`élèves à ${RM_TOTAL}/${RM_TOTAL}`} color="text-emerald-400" />
         <Summary label={`Sans séance > ${INACTIVE_DAYS} j`} value={inactiveCount} sub="élèves à relancer" color={inactiveCount ? 'text-amber-400' : 'text-emerald-400'} />
       </div>
 
       <div className="bg-slate-800/40 border border-slate-700/50 rounded-xl2 overflow-hidden">
-        <div className="grid items-center gap-2 px-3 py-2 border-b border-slate-700/60" style={{ gridTemplateColumns: 'minmax(0,1fr) 44px 52px 40px 44px' }}>
+        <div className="grid items-center gap-2 px-3 py-2 border-b border-slate-700/60" style={{ gridTemplateColumns: 'minmax(0,1fr) 38px 44px 46px 34px 36px' }}>
           <Head k="name">Élève</Head>
           <Head k="sessions" className="justify-center">Séan.</Head>
+          <Head k="rm" className="justify-center">RM</Head>
           <Head k="daysSince" className="justify-center">Dern.</Head>
           <Head k="ressenti" className="justify-center">Ress.</Head>
           <Head k="absences" className="justify-center">Abs.</Head>
@@ -93,7 +101,7 @@ export const ClassDashboard = ({ title, students, rollcalls, onBack, onSelectStu
             key={r.student.id}
             onClick={() => { onSelectStudent(r.student.id); setView('teacher_student'); }}
             className="w-full grid items-center gap-2 px-3 py-2.5 border-b border-slate-800/80 last:border-0 hover:bg-slate-800/60 text-left"
-            style={{ gridTemplateColumns: 'minmax(0,1fr) 44px 52px 40px 44px' }}
+            style={{ gridTemplateColumns: 'minmax(0,1fr) 38px 44px 46px 34px 36px' }}
           >
             <div className="min-w-0">
               <div className="text-white text-sm font-semibold truncate">{r.name}</div>
@@ -104,6 +112,7 @@ export const ClassDashboard = ({ title, students, rollcalls, onBack, onSelectStu
               </div>
             </div>
             <div className="text-center text-purple-300 font-bold text-sm">{r.sessions}</div>
+            <div className={`text-center text-xs font-bold ${r.rm === RM_TOTAL ? 'text-emerald-400' : 'text-sky-300'}`}>{r.rm}/{RM_TOTAL}</div>
             <div className={`text-center text-xs ${r.inactive ? 'text-amber-400' : 'text-slate-300'}`}>
               {r.daysSince === null ? '—' : r.daysSince === 0 ? 'auj.' : `${r.daysSince} j`}
             </div>
