@@ -6,6 +6,6 @@
   "description": "Récupère les élèves présents à l'appel, scanne les QR de fin de séance et enregistre les 1RM et séances dans la fiche des élèves.",
   "activity": "Musculation",
   "permissions": ["students", "results"],
-  "url": "https://VOTRE-ADRESSE-MUSCU.vercel.app/",
+  "url": "https://muscu-ruby.vercel.app/",
   "camera": true
 }
