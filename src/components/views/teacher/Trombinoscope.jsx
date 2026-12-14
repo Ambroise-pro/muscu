@@ -63,6 +63,55 @@ function clusterCenter(cluster, getVal) {
   return cluster.reduce((s, x) => s + getVal(x), 0) / cluster.length;
 }
 
+// Pixels differing from the background colour are "content" (works on white or dark pages)
+function dominantColor(pixels, W, H) {
+  const hist = new Map();
+  for (let y = 0; y < H; y += 5) {
+    for (let x = 0; x < W; x += 5) {
+      const o = (y * W + x) * 4;
+      const key = ((pixels[o] >> 4) << 8) | ((pixels[o + 1] >> 4) << 4) | (pixels[o + 2] >> 4);
+      hist.set(key, (hist.get(key) || 0) + 1);
+    }
+  }
+  let best = 0, bestN = -1;
+  for (const [k, n] of hist) if (n > bestN) { best = k; bestN = n; }
+  return [((best >> 8) << 4) + 8, (((best >> 4) & 15) << 4) + 8, ((best & 15) << 4) + 8];
+}
+
+// Portrait detection via pixel density: rows of photos, then columns inside each row
+function detectPortraitGrid(pixels, W, H, bg) {
+  const dark = new Uint8Array(W * H);
+  const rowDark = new Float32Array(H);
+  for (let y = 0; y < H; y++) {
+    let count = 0;
+    for (let x = 0; x < W; x++) {
+      const p = y * W + x;
+      const off = p * 4;
+      const diff = Math.max(
+        Math.abs(pixels[off] - bg[0]), Math.abs(pixels[off + 1] - bg[1]), Math.abs(pixels[off + 2] - bg[2])
+      );
+      if (diff > 55) { dark[p] = 1; count++; }
+    }
+    // Nearly-full-width rows are borders/dividers — ignore them
+    rowDark[y] = count > 0.98 * W ? 0 : count;
+  }
+
+  const bands = denseBands(rowDark, W * 0.03, Math.max(28, H * 0.04));
+  return bands.map(([top, bottom]) => {
+    const rowH = bottom - top;
+    const colDark = new Float32Array(W);
+    for (let y = top; y < bottom; y++) {
+      for (let x = 0; x < W; x++) colDark[x] += dark[y * W + x];
+    }
+    const portraits = denseBands(colDark, rowH * 0.1, Math.max(10, rowH * 0.28))
+      .filter(([l, r]) => {
+        const ratio = (r - l) / rowH;
+        return ratio >= 0.34 && ratio <= 1.37;
+      });
+    return { top, bottom, portraits };
+  }).filter(row => row.portraits.length > 0);
+}
+
 async function parsePDF(file, _cols, _rows, onProgress) {
   const pdfjsLib = await import('pdfjs-dist');
   pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -99,49 +148,12 @@ async function parsePDF(file, _cols, _rows, onProgress) {
       return { str: item.str.trim(), cx, cy };
     });
 
-  // Portrait detection via pixel density (adapted from EPS-BARLETTA/Mon-Carnet-de-bord)
   const pixels = ctx.getImageData(0, 0, W, H).data;
-  const dark = new Uint8Array(W * H);
-  const rowDark = new Float32Array(H);
-
-  for (let y = 0; y < H; y++) {
-    let count = 0;
-    for (let x = 0; x < W; x++) {
-      const p = y * W + x;
-      const off = p * 4;
-      if (Math.min(pixels[off], pixels[off + 1], pixels[off + 2]) < 200) {
-        dark[p] = 1;
-        count++;
-      }
-    }
-    // Nearly-full-width dark rows are borders/dividers — ignore them
-    rowDark[y] = count > 0.98 * W ? 0 : count;
-  }
-
-  const portraitRowBands = denseBands(rowDark, W * 0.03, Math.max(28, H * 0.04));
+  const grid = detectPortraitGrid(pixels, W, H, [255, 255, 255]);
   onProgress(70);
 
-  if (!portraitRowBands.length) {
-    throw new Error('Aucune photo détectée. Vérifiez que le PDF contient bien les photos des élèves.');
-  }
-
-  // For each portrait row band, detect individual columns
-  const grid = portraitRowBands.map(([top, bottom]) => {
-    const rowH = bottom - top;
-    const colDark = new Float32Array(W);
-    for (let y = top; y < bottom; y++) {
-      for (let x = 0; x < W; x++) colDark[x] += dark[y * W + x];
-    }
-    const portraits = denseBands(colDark, rowH * 0.1, Math.max(10, rowH * 0.28))
-      .filter(([l, r]) => {
-        const ratio = (r - l) / rowH;
-        return ratio >= 0.34 && ratio <= 1.37;
-      });
-    return { top, bottom, portraits };
-  }).filter(row => row.portraits.length > 0);
-
   if (!grid.length) {
-    throw new Error('Impossible de détecter les portraits. Essayez en important une image (JPG/PNG).');
+    throw new Error('Aucune photo détectée. Vérifiez que le PDF contient bien les photos des élèves.');
   }
 
   // Build cells: photo from pixel bounds, name from text items below each portrait
@@ -176,31 +188,29 @@ async function parsePDF(file, _cols, _rows, onProgress) {
   return cells;
 }
 
-function cropCellCanvas(img, x, y, w, h) {
+function cropForOcr(canvas, x, y, w, h, invert) {
+  const sx = Math.max(0, Math.round(x)), sy = Math.max(0, Math.round(y));
+  const sw = Math.max(1, Math.min(canvas.width - sx, Math.round(w)));
+  const sh = Math.max(1, Math.min(canvas.height - sy, Math.round(h)));
+  const scale = sh < 120 ? 2.5 : 1.5;
   const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  c.getContext('2d').drawImage(img, x, y, w, h, 0, 0, w, h);
+  c.width = Math.round(sw * scale); c.height = Math.round(sh * scale);
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = invert ? '#000' : '#fff';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(canvas, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  if (invert) {
+    const d = ctx.getImageData(0, 0, c.width, c.height);
+    for (let i = 0; i < d.data.length; i += 4) {
+      d.data[i] = 255 - d.data[i]; d.data[i + 1] = 255 - d.data[i + 1]; d.data[i + 2] = 255 - d.data[i + 2];
+    }
+    ctx.putImageData(d, 0, 0);
+  }
   return c;
 }
 
-async function parseImage(imgEl, cols, rows, onProgress) {
-  const cellW = Math.floor(imgEl.naturalWidth / cols);
-  const cellH = Math.floor(imgEl.naturalHeight / rows);
-  const photoH = Math.round(cellH * 0.72);
-  const nameCanvases = [];
-  const photos = [];
-
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const x = c * cellW;
-      const y = r * cellH;
-      nameCanvases.push(cropCellCanvas(imgEl, x, y + photoH, cellW, cellH - photoH));
-      photos.push(cropCanvas(imgEl, x, y, cellW, photoH));
-    }
-  }
-
-  const names = nameCanvases.map(() => '');
-  let ocrFailed = false;
+async function recognizeNames(regions, onProgress) {
+  const names = regions.map(() => '');
   let worker;
   try {
     const { createWorker } = await import('tesseract.js');
@@ -209,23 +219,81 @@ async function parseImage(imgEl, cols, rows, onProgress) {
     await worker.initialize('fra');
     await worker.setParameters({
       tessedit_char_whitelist:
-        'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÀÂÄÇÈÉÊËÎÏÔÙÛÜàâäçèéêëîïôùûüÿœæŒÆ- '
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÀÂÄÇÈÉÊËÎÏÔÙÛÜàâäçèéêëîïôùûüÿœæŒÆ- '"
     });
-    for (let i = 0; i < nameCanvases.length; i++) {
-      onProgress(Math.round((i / nameCanvases.length) * 100));
-      const { data: { text } } = await worker.recognize(nameCanvases[i]);
+    for (let i = 0; i < regions.length; i++) {
+      onProgress(Math.round((i / regions.length) * 100));
+      const { data: { text } } = await worker.recognize(regions[i]);
       names[i] = text.trim().replace(/\n+/g, ' ').replace(/\s+/g, ' ').trim();
     }
+    return { names, ocrFailed: false };
   } catch (err) {
     console.error('ocr error', err);
-    ocrFailed = true;
+    return { names: regions.map(() => ''), ocrFailed: true };
   } finally {
     if (worker) await Promise.resolve(worker.terminate()).catch(() => {});
   }
+}
 
-  const cells = photos.map((photo, i) => ({
+const MAX_IMAGE_SIDE = 2400;
+
+async function parseImage(imgEl, cols, rows, onProgress, manual) {
+  const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(imgEl.naturalWidth, imgEl.naturalHeight));
+  const W = Math.round(imgEl.naturalWidth * scale), H = Math.round(imgEl.naturalHeight * scale);
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(imgEl, 0, 0, W, H);
+
+  const boxes = []; // { photo: [x,y,w,h], name: [x,y,w,h] }
+  let bgLum = 255;
+
+  if (manual) {
+    const cellW = Math.floor(W / cols), cellH = Math.floor(H / rows);
+    const photoH = Math.round(cellH * 0.72);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const x = c * cellW, y = r * cellH;
+        boxes.push({ photo: [x, y, cellW, photoH], name: [x, y + photoH, cellW, cellH - photoH] });
+      }
+    }
+  } else {
+    const pixels = ctx.getImageData(0, 0, W, H).data;
+    const bg = dominantColor(pixels, W, H);
+    bgLum = (bg[0] + bg[1] + bg[2]) / 3;
+    const grid = detectPortraitGrid(pixels, W, H, bg);
+    onProgress(10);
+    if (!grid.length) {
+      const err = new Error('NO_GRID');
+      err.code = 'NO_GRID';
+      throw err;
+    }
+    grid.forEach((row, ri) => {
+      const rowH = row.bottom - row.top;
+      const nameBottom = Math.min(grid[ri + 1] ? grid[ri + 1].top - 2 : H, row.bottom + rowH * 0.6);
+      row.portraits.forEach(([l, r], ci) => {
+        const photoW = r - l;
+        // Names sit under the photo, left-aligned, and may run up to the next photo
+        const nextL = row.portraits[ci + 1]?.[0];
+        const prevL = row.portraits[ci - 1]?.[0];
+        const pitch = nextL !== undefined ? nextL - l : prevL !== undefined ? l - prevL : photoW * 1.4;
+        const x0 = Math.max(0, l - photoW * 0.04);
+        const x1 = Math.min(W, l + pitch - 2);
+        boxes.push({
+          photo: [l, row.top, photoW, rowH],
+          name: [x0, row.bottom + 2, x1 - x0, Math.max(10, nameBottom - row.bottom - 2)],
+        });
+      });
+    });
+  }
+
+  const invert = bgLum < 110;
+  const regions = boxes.map(b => cropForOcr(canvas, ...b.name, invert));
+  const { names, ocrFailed } = await recognizeNames(regions, p => onProgress(10 + Math.round(p * 0.9)));
+
+  const cells = boxes.map((b, i) => ({
     name: names[i],
-    photo,
+    photo: cropCanvas(canvas, ...b.photo),
     skip: ocrFailed ? false : !names[i],
   }));
   return { cells, ocrFailed };
@@ -247,6 +315,7 @@ export const Trombinoscope = ({ setView }) => {
   const [editVal, setEditVal] = useState('');
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [manualGrid, setManualGrid] = useState(false);
   const [classes] = useState(() => loadTeacherData().classes || []);
   const [targetClass, setTargetClass] = useState(() => {
     const d = loadTeacherData();
@@ -260,6 +329,7 @@ export const Trombinoscope = ({ setView }) => {
     const f = e.target.files?.[0];
     if (!f) return;
     setFile(f);
+    setManualGrid(false);
     setCells([]);
     setAnalyzed(false);
     setError(null);
@@ -295,14 +365,19 @@ export const Trombinoscope = ({ setView }) => {
       if (isPDF) {
         setCells(await parsePDF(file, cols, rows, setAnalyzeProgress));
       } else {
-        const { cells: imgCells, ocrFailed } = await parseImage(imgEl, cols, rows, setAnalyzeProgress);
+        const { cells: imgCells, ocrFailed } = await parseImage(imgEl, cols, rows, setAnalyzeProgress, manualGrid);
         setCells(imgCells);
         if (ocrFailed) setNotice('La lecture automatique des noms a échoué : saisissez les noms avec le crayon sous chaque photo.');
       }
       setAnalyzed(true);
     } catch (err) {
       console.error('parse error', err);
-      setError('Erreur lors de l\'analyse. Vérifiez le fichier et réessayez.');
+      if (err.code === 'NO_GRID') {
+        setManualGrid(true);
+        setError('Les photos n\'ont pas pu être détectées automatiquement. Réglez le nombre de lignes et de colonnes ci-dessous, puis relancez.');
+      } else {
+        setError('Erreur lors de l\'analyse. Vérifiez le fichier et réessayez.');
+      }
     } finally {
       setAnalyzing(false);
     }
@@ -365,7 +440,7 @@ export const Trombinoscope = ({ setView }) => {
         </button>
         <div>
           <h2 className="text-xl font-bold text-white">Trombinoscope Pronote</h2>
-          <p className="text-slate-400 text-sm mt-0.5">Importez le PDF Pronote pour créer la liste.</p>
+          <p className="text-slate-400 text-sm mt-0.5">Importez le PDF Pronote ou une capture d'écran du trombinoscope.</p>
         </div>
       </div>
 
@@ -393,7 +468,7 @@ export const Trombinoscope = ({ setView }) => {
 
       {hasFile && !analyzed && (
         <>
-          {!isPDF && (
+          {!isPDF && manualGrid && (
             <>
               <div className="grid grid-cols-2 gap-3">
                 <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-3">
@@ -416,10 +491,20 @@ export const Trombinoscope = ({ setView }) => {
               <p className="text-slate-500 text-xs text-center">{rows * cols} élèves attendus</p>
             </>
           )}
-          {isPDF && (
-            <p className="text-slate-400 text-xs text-center bg-slate-800/40 rounded-xl px-4 py-2">
+          {(isPDF || !manualGrid) && (
+            <div className="text-slate-400 text-xs text-center bg-slate-800/40 rounded-xl px-4 py-2">
               Détection automatique de la grille de photos
-            </p>
+              {!isPDF && (
+                <button onClick={() => setManualGrid(true)} className="block mx-auto mt-1 text-purple-300 hover:text-purple-200 underline underline-offset-2">
+                  Régler la grille manuellement
+                </button>
+              )}
+            </div>
+          )}
+          {!isPDF && manualGrid && (
+            <button onClick={() => setManualGrid(false)} className="block mx-auto text-xs text-purple-300 hover:text-purple-200 underline underline-offset-2">
+              Revenir à la détection automatique
+            </button>
           )}
 
           {error && <p className="text-red-400 text-sm text-center bg-red-900/20 rounded-xl px-4 py-3">{error}</p>}
