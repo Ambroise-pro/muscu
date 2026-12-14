@@ -17,6 +17,26 @@ function generateId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2);
 }
 
+// Default avatar placeholders are almost uniform light grey: no real photo to keep
+function cropPhoto(canvas, x, y, w, h) {
+  const sx = Math.max(0, Math.round(x)), sy = Math.max(0, Math.round(y));
+  const sw = Math.max(1, Math.min(canvas.width - sx, Math.round(w)));
+  const sh = Math.max(1, Math.min(canvas.height - sy, Math.round(h)));
+  const t = document.createElement('canvas');
+  t.width = 32; t.height = 32;
+  const tctx = t.getContext('2d', { willReadFrequently: true });
+  tctx.drawImage(canvas, sx, sy, sw, sh, 0, 0, 32, 32);
+  const d = tctx.getImageData(0, 0, 32, 32).data;
+  let sum = 0, sum2 = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    sum += l; sum2 += l * l;
+  }
+  const n = d.length / 4, mean = sum / n;
+  if (Math.sqrt(Math.max(0, sum2 / n - mean * mean)) < 28) return null;
+  return cropCanvas(canvas, x, y, w, h);
+}
+
 function cropCanvas(canvas, x, y, w, h) {
   const targetW = Math.min(w, 100);
   const targetH = Math.round(targetW * h / w);
@@ -97,7 +117,7 @@ function detectPortraitGrid(pixels, W, H, bg) {
   }
 
   const bands = denseBands(rowDark, W * 0.03, Math.max(28, H * 0.04));
-  return bands.map(([top, bottom]) => {
+  const rows = bands.map(([top, bottom]) => {
     const rowH = bottom - top;
     const colDark = new Float32Array(W);
     for (let y = top; y < bottom; y++) {
@@ -110,6 +130,42 @@ function detectPortraitGrid(pixels, W, H, bg) {
       });
     return { top, bottom, portraits };
   }).filter(row => row.portraits.length > 0);
+
+  if (!rows.length) return rows;
+
+  // Regularise onto the shared column grid so a student without a photo
+  // (very light placeholder, missed by the density test) is not lost.
+  const median = arr => [...arr].sort((a, b) => a - b)[Math.floor(arr.length / 2)];
+  const photoW = median(rows.flatMap(r => r.portraits.map(([l, rr]) => rr - l)));
+  const lefts = rows.flatMap(r => r.portraits.map(([l]) => l)).sort((a, b) => a - b);
+  const groups = [[lefts[0]]];
+  for (let i = 1; i < lefts.length; i++) {
+    const g = groups[groups.length - 1];
+    if (lefts[i] - g[g.length - 1] < photoW * 0.4) g.push(lefts[i]); else groups.push([lefts[i]]);
+  }
+  const colPos = groups.map(g => median(g));
+  const pitch = colPos.length > 1 ? median(colPos.slice(1).map((c, i) => c - colPos[i])) : photoW * 1.4;
+
+  return rows.map((row, ri) => {
+    const rowH = row.bottom - row.top;
+    const nameBottom = Math.min(rows[ri + 1] ? rows[ri + 1].top - 2 : H, Math.round(row.bottom + rowH * 0.6));
+    const portraits = [];
+    for (const pos of colPos) {
+      const hit = row.portraits.some(([l, r]) => Math.abs(l - pos) < photoW * 0.5 || (l < pos && r > pos + photoW * 0.5));
+      let keep = hit;
+      if (!hit) {
+        // No photo detected here: keep the cell only if a name is written below
+        const x0 = Math.max(0, Math.round(pos)), x1 = Math.min(W, Math.round(pos + pitch - 2));
+        let text = 0;
+        for (let y = row.bottom + 2; y < nameBottom; y++) {
+          for (let x = x0; x < x1; x++) text += dark[y * W + x];
+        }
+        keep = text > 0.004 * (x1 - x0) * Math.max(1, nameBottom - row.bottom);
+      }
+      if (keep) portraits.push([Math.round(pos), Math.min(W, Math.round(pos + photoW))]);
+    }
+    return { top: row.top, bottom: row.bottom, portraits };
+  });
 }
 
 async function parsePDF(file, _cols, _rows, onProgress) {
@@ -178,7 +234,7 @@ async function parsePDF(file, _cols, _rows, onProgress) {
       const name = nameItems.map(i => i.str).join(' ').trim();
       cells.push({
         name,
-        photo: cropCanvas(canvas, left, row.top, colW, row.bottom - row.top),
+        photo: cropPhoto(canvas, left, row.top, colW, row.bottom - row.top),
         skip: !name,
       });
     }
@@ -293,7 +349,7 @@ async function parseImage(imgEl, cols, rows, onProgress, manual) {
 
   const cells = boxes.map((b, i) => ({
     name: names[i],
-    photo: cropCanvas(canvas, ...b.photo),
+    photo: cropPhoto(canvas, ...b.photo),
     skip: ocrFailed ? false : !names[i],
   }));
   return { cells, ocrFailed };
@@ -542,7 +598,11 @@ export const Trombinoscope = ({ setView }) => {
                   cell.skip ? 'opacity-30 border-slate-800' : 'border-slate-700 bg-slate-800/60'
                 }`}
               >
-                <img src={cell.photo} alt="" className="w-full aspect-square object-cover" />
+                {cell.photo
+                  ? <img src={cell.photo} alt="" className="w-full aspect-square object-cover" />
+                  : <div className="w-full aspect-square flex items-center justify-center text-white font-black text-3xl" style={{ background: 'linear-gradient(135deg, #6d28d9, #8b5cf6)' }}>
+                      {(cell.name || '?').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()}
+                    </div>}
                 <div className="px-2 py-1.5">
                   {editingIdx === i ? (
                     <div className="flex gap-1">
