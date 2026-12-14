@@ -56,7 +56,43 @@ const sessionsOfDay = (student, date) => (student.sessions || []).filter(sess =>
   return created === date || (sess.receivedAt && localDay(sess.receivedAt) === date);
 });
 
-// Construit la séance à envoyer au carnet : un résumé par élève relié au carnet.
+const RESSENTIS = ['', '😩 Très difficile', '😕 Difficile', '😐 Correct', '😊 Bien', '🤩 Excellent'];
+const FATIGUES = ['', 'Aucune', 'Légère', 'Modérée', 'Forte', 'Épuisé(e)'];
+const GOALS = { tonification: 'Tonification', volume: 'Volume (hypertrophie)', force: 'Force', endurance: 'Endurance' };
+const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
+
+// Détail d'une séance : programme exercice par exercice, 1RM, bilan de l'élève.
+function sessionDetails(sess, label) {
+  const seance = sess.seance || {};
+  const prefix = label ? `${label} · ` : '';
+  const details = [];
+  const goal = seance.workout?.settings?.goal;
+  if (goal) details.push({ group: `${prefix}Séance`, label: 'Objectif', value: GOALS[goal] || goal });
+  if (seance.workout?.settings?.restTime) details.push({ group: `${prefix}Séance`, label: 'Repos prévu', value: `${seance.workout.settings.restTime} s` });
+  for (const item of seance.workout?.items || []) {
+    const planned = Number(item.sets) || 0;
+    details.push({
+      group: `${prefix}Programme`,
+      label: `${item.exercise}${item.muscle ? ` (${item.muscle})` : ''}`,
+      value: `${item.done || 0}/${planned} séries · ${item.reps} reps${item.weight ? ` · ${item.weight} kg` : ''}`,
+    });
+  }
+  for (const rm of seance.rmCalcs || []) {
+    details.push({ group: `${prefix}Calculs 1RM`, label: rm.exercise, value: `${rm.rmResult} kg (${rm.weightInput} kg × ${rm.repsInput})` });
+  }
+  const bilan = seance.bilan;
+  if (bilan) {
+    const group = `${prefix}Bilan de l'élève`;
+    if (bilan.ressenti) details.push({ group, label: 'Ressenti', value: RESSENTIS[bilan.ressenti] });
+    if (bilan.fatigue) details.push({ group, label: 'Fatigue', value: FATIGUES[bilan.fatigue] });
+    if (bilan.positif) details.push({ group, label: 'Point positif', value: bilan.positif });
+    if (bilan.ameliorer) details.push({ group, label: 'À améliorer', value: bilan.ameliorer });
+    if (bilan.objectif) details.push({ group, label: 'Objectif', value: bilan.objectif });
+  }
+  return details;
+}
+
+// Construit la séance à envoyer au carnet : un compte rendu complet par élève relié au carnet.
 export function buildCarnetSession(data, ctx) {
   const entries = [];
   for (const student of data.students || []) {
@@ -67,18 +103,17 @@ export function buildCarnetSession(data, ctx) {
     const items = sessions.flatMap(sess => sess.seance?.workout?.items || []);
     const series = items.reduce((sum, item) => sum + (Number(item.done) || 0), 0);
     const bestRm = rms.reduce((max, rm) => Math.max(max, Number(rm.rmResult) || 0), 0);
+    const ressenti = sessions.map(sess => sess.seance?.bilan?.ressenti).filter(Boolean).at(-1);
 
     const summary = [
-      items.length ? `${items.length} exercice${items.length > 1 ? 's' : ''} · ${series} série${series > 1 ? 's' : ''}` : '',
-      rms.length ? `${rms.length} calcul${rms.length > 1 ? 's' : ''} de 1RM` : '',
+      items.length ? `${plural(items.length, 'exercice')} · ${plural(series, 'série')}` : '',
+      rms.length ? `${plural(rms.length, 'calcul')} de 1RM` : '',
     ].filter(Boolean).join(' · ') || 'Séance collectée';
     const badges = [];
     if (bestRm) badges.push(`1RM max ${bestRm} kg`);
     if (items.length) badges.push(`${series} séries`);
-    const details = [
-      ...rms.map(rm => ({ label: `1RM ${rm.exercise}`, value: `${rm.rmResult} kg (${rm.weightInput} kg × ${rm.repsInput})` })),
-      ...items.map(item => ({ label: item.exercise, value: `${item.done || 0}/${item.sets} séries · ${item.reps} reps${item.weight ? ` à ${item.weight} kg` : ''}` })),
-    ].slice(0, 12);
+    if (ressenti) badges.push(RESSENTIS[ressenti].split(' ')[0]);
+    const details = sessions.flatMap((sess, i) => sessionDetails(sess, sessions.length > 1 ? `Séance ${i + 1}` : '')).slice(0, 40);
     entries.push({ studentId: student.carnetId, summary, badges, details });
   }
   return { id: `muscu-${ctx.date}`, title: 'Musculation', activity: 'Musculation', entries };
