@@ -282,7 +282,18 @@ function AssignmentView({ queue, students, onDone, onRescan, rollcallStudentIds 
         ...d,
         students: d.students.map(s => {
           if (s.id !== studentId) return s;
-          if ((s.sessions || []).some(sess => sess.seance?.id === q.decoded.seance?.id)) return s;
+          const existing = (s.sessions || []).find(sess => sess.seance?.id === q.decoded.seance?.id);
+          if (existing) {
+            // Même séance déjà reçue : on met à jour si la nouvelle version est plus complète
+            const size = (x) => (x?.rmCalcs?.length || 0) + (x?.workout?.items?.length || 0) + (x?.bilan ? 1 : 0);
+            if (size(q.decoded.seance) <= size(existing.seance)) return s;
+            return {
+              ...s,
+              sessions: s.sessions.map(sess => sess === existing
+                ? { ...sess, receivedAt: Date.now(), seance: q.decoded.seance }
+                : sess)
+            };
+          }
           const aliases = [...(s.aliases || [])];
           if (q.profileName !== s.name && !aliases.includes(q.profileName)) aliases.push(q.profileName);
           return {
