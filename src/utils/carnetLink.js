@@ -13,10 +13,15 @@ export const carnetClassId = (ctx) => `carnet-${ctx.class.id}`;
 // Les élèves déjà connus sont reliés par leur identifiant carnet, sinon par leur nom (ressemblance forte) ;
 // les autres sont créés. Les élèves de Muscu absents du carnet ne sont pas touchés.
 export function importCarnetClass(data, ctx) {
-  const classId = carnetClassId(ctx);
-  const classes = (data.classes || []).some(c => c.id === classId)
-    ? data.classes.map(c => (c.id === classId ? { ...c, name: ctx.class.name } : c))
-    : [...(data.classes || []), { id: classId, name: ctx.class.name }];
+  const norm = (n) => String(n || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const existing = data.classes || [];
+  // 1) classe déjà liée à ce carnet, 2) classe de Muscu du même nom (évite le doublon), 3) création.
+  const found = existing.find(c => c.carnetClassId === ctx.class.id || c.id === carnetClassId(ctx))
+    || existing.find(c => !c.carnetClassId && !String(c.id).startsWith('carnet-') && norm(c.name) === norm(ctx.class.name));
+  const classId = found ? found.id : carnetClassId(ctx);
+  const classes = found
+    ? existing.map(c => (c.id === classId ? { ...c, carnetClassId: ctx.class.id } : c))
+    : [...existing, { id: classId, name: ctx.class.name, carnetClassId: ctx.class.id }];
 
   let students = [...(data.students || [])];
   const taken = new Set(students.map(s => s.carnetId).filter(Boolean));
