@@ -130,3 +130,29 @@ export async function sendToCarnet(data, ctx) {
   await window.Carnet.saveSession(session);
   return session.entries.length;
 }
+
+// ── Envoi automatique ────────────────────────────────────────────────────────
+// Dès que les données enseignant changent (séance scannée, mise à jour…), les séances du jour
+// partent dans le carnet ; la même séance (id muscu-<date>) remplace la précédente.
+let syncContext = null;
+let syncTimer = null;
+const syncListeners = new Set();
+
+export const setCarnetContext = (ctx) => { syncContext = ctx; };
+export const onCarnetSync = (fn) => { syncListeners.add(fn); return () => syncListeners.delete(fn); };
+const notify = (status) => syncListeners.forEach(fn => fn(status));
+
+export function scheduleCarnetSync(data) {
+  if (!isEmbedded() || !syncContext) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(async () => {
+    const session = buildCarnetSession(data, syncContext);
+    if (!session.entries.length) return;
+    try {
+      await window.Carnet.saveSession(session);
+      notify({ count: session.entries.length, at: Date.now() });
+    } catch (error) {
+      notify({ error: error.message });
+    }
+  }, 600);
+}

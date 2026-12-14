@@ -9,7 +9,7 @@ import { dataHash, getLastExport, markSaved, downloadBackup, readBackupFile, mer
 import { buildDemoClass } from '../../../utils/demoClass';
 import { decodeSession, isValidMuscuQR } from '../../../utils/qrData';
 import { findBestMatch, getRankedMatches } from '../../../utils/fuzzyMatch';
-import { isEmbedded, importCarnetClass, presentMuscuIds, sendToCarnet } from '../../../utils/carnetLink';
+import { isEmbedded, importCarnetClass, presentMuscuIds, sendToCarnet, setCarnetContext, scheduleCarnetSync, onCarnetSync } from '../../../utils/carnetLink';
 
 function loadTeacherData() {
   try {
@@ -20,6 +20,7 @@ function loadTeacherData() {
 
 function saveTeacherData(data) {
   localStorage.setItem('muscu_teacher_data', JSON.stringify(data));
+  scheduleCarnetSync(data); // dans le carnet : les séances du jour y sont renvoyées automatiquement
 }
 
 function generateId() {
@@ -545,12 +546,17 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
   const [carnetMessage, setCarnetMessage] = useState('');
   useEffect(() => {
     if (!isEmbedded()) return;
+    const stop = onCarnetSync(status => setCarnetMessage(status.error
+      ? `Envoi automatique impossible : ${status.error}`
+      : `✓ Carnet à jour automatiquement · ${status.count} élève${status.count > 1 ? 's' : ''} · ${new Date(status.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`));
     window.Carnet.context().then(ctx => {
+      setCarnetContext(ctx);
       const next = importCarnetClass(loadTeacherData(), ctx);
       saveTeacherData(next);
       setData(next);
       setCarnet({ ctx, presentIds: presentMuscuIds(next, ctx) });
     }).catch(error => setCarnet({ error: error.message }));
+    return stop;
   }, []);
   const sendCarnet = async () => {
     try {
@@ -929,7 +935,8 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
               Carnet de bord · <strong>{carnet.ctx.class.name}</strong> · {new Date(carnet.ctx.date + 'T12:00:00').toLocaleDateString('fr-FR')} ·{' '}
               {carnet.ctx.students.filter(s => s.present).length} présent{carnet.ctx.students.filter(s => s.present).length > 1 ? 's' : ''}
             </div>
-            <button onClick={sendCarnet} className="px-3 py-2 rounded-lg bg-blue-600 text-white font-bold text-sm">Envoyer les séances au carnet</button>
+            <button onClick={sendCarnet} className="px-3 py-2 rounded-lg bg-blue-600 text-white font-bold text-sm">Renvoyer maintenant</button>
+            <div className="text-blue-200/80 text-xs">Les séances scannées partent dans le carnet automatiquement.</div>
             {carnetMessage && <div role="status" className="text-blue-200">{carnetMessage}</div>}
           </>)}
         </div>
