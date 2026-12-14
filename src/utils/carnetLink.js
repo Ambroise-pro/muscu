@@ -1,0 +1,92 @@
+// Liaison avec le « Carnet de bord » : quand Muscu est ouvert dans le carnet (iframe),
+// la classe et les élèves présents viennent du carnet, et les séances scannées y retournent.
+// Hors du carnet, rien ne change : isEmbedded() est faux et aucune de ces fonctions n'est appelée.
+import { findBestMatch } from './fuzzyMatch';
+
+export const isEmbedded = () => typeof window !== 'undefined' && Boolean(window.Carnet?.embedded);
+
+const generateId = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
+
+export const carnetClassId = (ctx) => `carnet-${ctx.class.id}`;
+
+// Fusionne la classe du carnet dans les données enseignant de Muscu.
+// Les élèves déjà connus sont reliés par leur identifiant carnet, sinon par leur nom (ressemblance forte) ;
+// les autres sont créés. Les élèves de Muscu absents du carnet ne sont pas touchés.
+export function importCarnetClass(data, ctx) {
+  const classId = carnetClassId(ctx);
+  const classes = (data.classes || []).some(c => c.id === classId)
+    ? data.classes.map(c => (c.id === classId ? { ...c, name: ctx.class.name } : c))
+    : [...(data.classes || []), { id: classId, name: ctx.class.name }];
+
+  let students = [...(data.students || [])];
+  const taken = new Set(students.map(s => s.carnetId).filter(Boolean));
+  for (const incoming of ctx.students) {
+    let found = students.find(s => s.carnetId === incoming.id);
+    if (!found) {
+      const unlinked = students.filter(s => !s.carnetId && !taken.has(s.id));
+      const match = findBestMatch(incoming.name, unlinked, 0.85);
+      found = match?.student;
+    }
+    if (found) {
+      taken.add(incoming.id);
+      students = students.map(s => (s.id === found.id ? { ...s, carnetId: incoming.id, classId } : s));
+    } else {
+      taken.add(incoming.id);
+      students.unshift({ id: generateId(), name: incoming.name, photo: null, aliases: [], sessions: [], carnetId: incoming.id, classId });
+    }
+  }
+  return { ...data, classes, students, activeClassId: classId };
+}
+
+// Élèves de Muscu (ids Muscu) présents à l'appel du carnet, pour pré-cocher l'appel.
+export function presentMuscuIds(data, ctx) {
+  const present = new Set(ctx.students.filter(s => s.present).map(s => s.id));
+  return (data.students || []).filter(s => present.has(s.carnetId)).map(s => s.id);
+}
+
+const localDay = (ms) => {
+  const d = new Date(ms);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
+// Séances d'un élève datées du jour de l'appel (date de la séance ou de sa réception par le prof).
+const sessionsOfDay = (student, date) => (student.sessions || []).filter(sess => {
+  const created = sess.seance?.createdAt ? localDay(new Date(sess.seance.createdAt).getTime()) : null;
+  return created === date || (sess.receivedAt && localDay(sess.receivedAt) === date);
+});
+
+// Construit la séance à envoyer au carnet : un résumé par élève relié au carnet.
+export function buildCarnetSession(data, ctx) {
+  const entries = [];
+  for (const student of data.students || []) {
+    if (!student.carnetId) continue;
+    const sessions = sessionsOfDay(student, ctx.date);
+    if (!sessions.length) continue;
+    const rms = sessions.flatMap(sess => sess.seance?.rmCalcs || []);
+    const items = sessions.flatMap(sess => sess.seance?.workout?.items || []);
+    const series = items.reduce((sum, item) => sum + (Number(item.done) || 0), 0);
+    const bestRm = rms.reduce((max, rm) => Math.max(max, Number(rm.rmResult) || 0), 0);
+
+    const summary = [
+      items.length ? `${items.length} exercice${items.length > 1 ? 's' : ''} · ${series} série${series > 1 ? 's' : ''}` : '',
+      rms.length ? `${rms.length} calcul${rms.length > 1 ? 's' : ''} de 1RM` : '',
+    ].filter(Boolean).join(' · ') || 'Séance collectée';
+    const badges = [];
+    if (bestRm) badges.push(`1RM max ${bestRm} kg`);
+    if (items.length) badges.push(`${series} séries`);
+    const details = [
+      ...rms.map(rm => ({ label: `1RM ${rm.exercise}`, value: `${rm.rmResult} kg (${rm.weightInput} kg × ${rm.repsInput})` })),
+      ...items.map(item => ({ label: item.exercise, value: `${item.done || 0}/${item.sets} séries · ${item.reps} reps${item.weight ? ` à ${item.weight} kg` : ''}` })),
+    ].slice(0, 12);
+    entries.push({ studentId: student.carnetId, summary, badges, details });
+  }
+  return { id: `muscu-${ctx.date}`, title: 'Musculation', activity: 'Musculation', entries };
+}
+
+export async function sendToCarnet(data, ctx) {
+  const session = buildCarnetSession(data, ctx);
+  if (!session.entries.length) throw new Error('Aucune séance scannée aujourd\'hui à envoyer.');
+  await window.Carnet.saveSession(session);
+  return session.entries.length;
+}

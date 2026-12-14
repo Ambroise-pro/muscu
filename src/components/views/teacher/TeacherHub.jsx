@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Plus, QrCode, Users, Image, ChevronRight, Trash2, Search, GraduationCap, ChevronDown, ChevronLeft, CheckCircle, AlertTriangle, Check, UserCheck, Pencil, Download, Upload, BarChart3 } from 'lucide-react';
 import { QRScanner } from './QRScanner';
@@ -9,6 +9,7 @@ import { dataHash, getLastExport, markSaved, downloadBackup, readBackupFile, mer
 import { buildDemoClass } from '../../../utils/demoClass';
 import { decodeSession, isValidMuscuQR } from '../../../utils/qrData';
 import { findBestMatch, getRankedMatches } from '../../../utils/fuzzyMatch';
+import { isEmbedded, importCarnetClass, presentMuscuIds, sendToCarnet } from '../../../utils/carnetLink';
 
 function loadTeacherData() {
   try {
@@ -105,8 +106,8 @@ function StudentPicker({ ranked, students, selectedId, onSelect }) {
 }
 
 // ── RollcallSetup ─────────────────────────────────────────────────────────────
-function RollcallSetup({ students, onStart, onCancel }) {
-  const [selected, setSelected] = useState(() => new Set(students.map(s => s.id)));
+function RollcallSetup({ students, initialIds, onStart, onCancel }) {
+  const [selected, setSelected] = useState(() => new Set(initialIds || students.map(s => s.id)));
 
   const toggle = id => setSelected(prev => {
     const next = new Set(prev);
@@ -539,6 +540,25 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
   const visibleStudents = data.students.filter(inClass);
   const activeClassObj = classes.find(c => c.id === activeClass);
 
+  // Ouvert dans le Carnet de bord : classe et présents viennent du carnet.
+  const [carnet, setCarnet] = useState(null); // {ctx, presentIds} | {error}
+  const [carnetMessage, setCarnetMessage] = useState('');
+  useEffect(() => {
+    if (!isEmbedded()) return;
+    window.Carnet.context().then(ctx => {
+      const next = importCarnetClass(loadTeacherData(), ctx);
+      saveTeacherData(next);
+      setData(next);
+      setCarnet({ ctx, presentIds: presentMuscuIds(next, ctx) });
+    }).catch(error => setCarnet({ error: error.message }));
+  }, []);
+  const sendCarnet = async () => {
+    try {
+      const count = await sendToCarnet(loadTeacherData(), carnet.ctx);
+      setCarnetMessage(`Séances de ${count} élève${count > 1 ? 's' : ''} enregistrées dans le carnet.`);
+    } catch (error) { setCarnetMessage(error.message); }
+  };
+
   const [editingStudent, setEditingStudent] = useState(null);
   const [reviewPresent, setReviewPresent] = useState([]);
   const [pendingBackup, setPendingBackup] = useState(null);
@@ -675,6 +695,7 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
     return (
       <RollcallSetup
         students={visibleStudents}
+        initialIds={carnet?.presentIds}
         onStart={ids => { setRollcallStudentIds(ids); setQueue([]); setMode('scan'); }}
         onCancel={() => setMode('hub')}
       />
@@ -900,6 +921,19 @@ export const TeacherHub = ({ setView, onBack, onSelectStudent }) => {
           </div>
         )}
       </div>
+
+      {carnet && (
+        <div className="rounded-xl2 p-3 text-sm space-y-2" style={{ background: 'rgba(30,64,175,0.2)', border: '1px solid rgba(96,165,250,0.35)' }}>
+          {carnet.error ? <div className="text-red-300">Carnet : {carnet.error}</div> : (<>
+            <div className="text-blue-100">
+              Carnet de bord · <strong>{carnet.ctx.class.name}</strong> · {new Date(carnet.ctx.date + 'T12:00:00').toLocaleDateString('fr-FR')} ·{' '}
+              {carnet.ctx.students.filter(s => s.present).length} présent{carnet.ctx.students.filter(s => s.present).length > 1 ? 's' : ''}
+            </div>
+            <button onClick={sendCarnet} className="px-3 py-2 rounded-lg bg-blue-600 text-white font-bold text-sm">Envoyer les séances au carnet</button>
+            {carnetMessage && <div role="status" className="text-blue-200">{carnetMessage}</div>}
+          </>)}
+        </div>
+      )}
 
       {/* Actions */}
       {visibleStudents.length > 0 && (
