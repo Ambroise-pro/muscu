@@ -33,6 +33,7 @@ const SessionRow = ({ session }) => {
   const seance = session.seance;
   const date = seance?.workout?.completedAt || seance?.createdAt || session.receivedAt;
   const items = seance?.workout?.items || [];
+  const rmCalcs = seance?.rmCalcs || [];
   const bilan = seance?.bilan;
   const goal = seance?.workout?.settings?.goal;
 
@@ -47,7 +48,9 @@ const SessionRow = ({ session }) => {
             {new Date(date).toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: 'short' })}
           </div>
           <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1 text-xs">
-            <span className="text-slate-300">{items.length} exercice{items.length !== 1 ? 's' : ''}</span>
+            {items.length > 0 && <span className="text-slate-300">{items.length} exercice{items.length !== 1 ? 's' : ''}</span>}
+            {rmCalcs.length > 0 && <span className="text-sky-300 font-semibold">{rmCalcs.length} RM</span>}
+            {items.length === 0 && rmCalcs.length === 0 && <span className="text-slate-500">Aucune donnée</span>}
             {goal && <span className="text-slate-400">Objectif : <span className="text-purple-300 font-semibold">{getGoalLabel(goal)}</span></span>}
             {bilan?.ressenti && <span className="text-slate-400">Ressenti : <span className="text-slate-200 font-semibold">{RESSENTIS[bilan.ressenti]} {RESSENTI_LABELS[bilan.ressenti]}</span></span>}
             {bilan?.fatigue && <span className="text-slate-400">Fatigue : <span className="text-slate-200 font-semibold">{FATIGUE_LABELS[bilan.fatigue]}</span></span>}
@@ -58,7 +61,32 @@ const SessionRow = ({ session }) => {
 
       {open && (
         <div className="border-t border-slate-700/60 px-4 py-3 space-y-3">
+          {/* RM calculations */}
+          {rmCalcs.length > 0 && (
+            <div>
+              <div className="text-sky-300 font-bold uppercase tracking-wide text-[10px] mb-1.5">Calculs RM ({rmCalcs.length})</div>
+              <div className="space-y-1.5">
+                {rmCalcs.map((c, i) => (
+                  <div key={i} className="flex items-center justify-between gap-2 bg-sky-950/30 border border-sky-500/20 rounded-lg px-3 py-2">
+                    <div className="min-w-0">
+                      <div className="text-white text-xs font-semibold truncate">{c.exercise}</div>
+                      <div className="text-slate-500 text-[11px]">
+                        {c.muscle || 'Muscle non renseigné'}
+                        {c.weightInput > 0 && ` · ${c.weightInput} kg × ${c.repsInput} reps`}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-sky-300 font-black text-lg leading-none">{c.rmResult}<span className="text-xs font-semibold ml-0.5">kg</span></div>
+                      <div className="text-slate-500 text-[10px]">RM estimée</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Exercises */}
+          {items.length > 0 && <div className="text-purple-300 font-bold uppercase tracking-wide text-[10px] -mb-1">Séance de musculation ({items.length})</div>}
           <div className="space-y-2">
             {items.map((item, i) => {
               const doneCount = typeof item.done === 'number' ? item.done : (item.seriesPlan || []).filter(s => s.done).length;
@@ -73,7 +101,7 @@ const SessionRow = ({ session }) => {
                     )}
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="text-slate-200 text-xs">{doneCount}/{item.sets} séries</div>
+                    <div className="text-slate-200 text-xs">{doneCount}/{item.sets} séries{item.reps ? ` × ${item.reps}` : ''}</div>
                     {maxWeight > 0 && <div className="text-slate-400 text-[11px]">{maxWeight} kg</div>}
                   </div>
                 </div>
