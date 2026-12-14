@@ -16,6 +16,7 @@ import { TeacherHub } from './components/views/teacher/TeacherHub';
 import { TeacherStudentDetail } from './components/views/teacher/TeacherStudentDetail';
 import { RecoveryQR } from './components/views/teacher/RecoveryQR';
 import { Trombinoscope } from './components/views/teacher/Trombinoscope';
+import { isEmbedded } from './utils/carnetLink';
 
 const DEFAULT_WORKOUT_SETTINGS = { goal: 'volume', restTime: 90 };
 const PROFILE_DATA_SUFFIXES = ['rms', 'seances', 'last_export', 'safety_ack'];
@@ -51,7 +52,7 @@ export default function App() {
 
   const profileKey = (name, id = activeProfileId) => `muscu_${name}_${id}`;
 
-  const [view, setView] = useState(() => (activeProfileId ? 'menu' : 'profile_select'));
+  const [view, setView] = useState(() => (isEmbedded() ? 'teacher_hub' : activeProfileId ? 'menu' : 'profile_select'));
   const readRecoveryHash = () => {
     try {
       const m = window.location.hash.match(/^#recup=(.+)$/);
@@ -665,7 +666,7 @@ export default function App() {
         {view === 'teacher_hub' && (
           <TeacherHub
             setView={setView}
-            onBack={() => setView(activeProfileId ? 'menu' : 'profile_select')}
+            onBack={() => (isEmbedded() ? window.Carnet.close() : setView(activeProfileId ? 'menu' : 'profile_select'))}
             onSelectStudent={(id) => setTeacherStudentId(id)}
           />
         )}
